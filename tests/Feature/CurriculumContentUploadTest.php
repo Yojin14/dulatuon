@@ -57,6 +57,62 @@ class CurriculumContentUploadTest extends TestCase
         @unlink($storedPath);
     }
 
+    public function test_uploaded_content_records_the_size_of_the_original_file(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $session = $this->courseWithSession($admin);
+        $courseId = $session->module->course_id;
+
+        $this->actingAs($admin)->post(
+            "/curriculum/{$courseId}/sessions/{$session->id}/content",
+            [
+                'type' => 'pdf',
+                'title' => 'Lecture Notes',
+                'file' => UploadedFile::fake()->create('notes.pdf', 200, 'application/pdf'),
+            ],
+        )->assertCreated();
+
+        $item = CourseContentItem::where('session_id', $session->id)->firstOrFail();
+
+        $this->assertSame(200 * 1024, $item->file_size);
+
+        @unlink(storage_path('app/public/'.$item->file_path));
+    }
+
+    public function test_replacing_the_file_of_a_content_item_updates_its_size(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $session = $this->courseWithSession($admin);
+        $courseId = $session->module->course_id;
+
+        $this->actingAs($admin)->post(
+            "/curriculum/{$courseId}/sessions/{$session->id}/content",
+            [
+                'type' => 'pdf',
+                'title' => 'Lecture Notes',
+                'file' => UploadedFile::fake()->create('notes.pdf', 100, 'application/pdf'),
+            ],
+        )->assertCreated();
+
+        $item = CourseContentItem::where('session_id', $session->id)->firstOrFail();
+
+        $this->actingAs($admin)->post(
+            "/curriculum/{$courseId}/content/{$item->id}",
+            [
+                '_method' => 'PUT',
+                'title' => 'Lecture Notes v2',
+                'file' => UploadedFile::fake()->create('notes-v2.pdf', 300, 'application/pdf'),
+            ],
+        )->assertSuccessful();
+
+        $item->refresh();
+
+        $this->assertSame('notes-v2.pdf', $item->filename);
+        $this->assertSame(300 * 1024, $item->file_size);
+
+        @unlink(storage_path('app/public/'.$item->file_path));
+    }
+
     public function test_uploaded_pdf_shows_in_the_formatted_curriculum(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

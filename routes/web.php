@@ -71,6 +71,7 @@ Route::middleware(['auth', 'verified', 'throttle:global'])->group(function () {
     Route::get('my-course/{courseId}', [App\Http\Controllers\ClassController::class, 'myClassShow'])->name('my-course.show');
     Route::post('my-course/{courseId}/thumbnail', [App\Http\Controllers\ClassController::class, 'uploadThumbnail'])->name('my-course.thumbnail');
     Route::patch('my-course/{courseId}/thumbnail-focus', [App\Http\Controllers\ClassController::class, 'updateThumbnailFocus'])->name('my-course.thumbnail-focus');
+    Route::get('my-course/{courseId}/quizzes/{quizId}', App\Http\Controllers\QuizTakeController::class)->name('my-course.quiz');
     Route::get('my-course/{courseId}/leaderboard', App\Http\Controllers\CourseLeaderboardController::class)->name('my-course.leaderboard');
     Route::get('my-course/{courseId}/games/{gameId}/insights', App\Http\Controllers\GameInsightsController::class)->name('my-course.game-insights');
 
@@ -80,6 +81,7 @@ Route::middleware(['auth', 'verified', 'throttle:global'])->group(function () {
 
         // Modules
         Route::post('{courseId}/modules', [$cc, 'storeModule'])->name('modules.store');
+        Route::put('{courseId}/module-order', [$cc, 'reorderModules'])->name('modules.sort');
         Route::put('{courseId}/modules/{moduleId}', [$cc, 'updateModule'])->name('modules.update');
         Route::delete('{courseId}/modules/{moduleId}', [$cc, 'destroyModule'])->name('modules.destroy');
         Route::put('{courseId}/modules/{moduleId}/reorder', [$cc, 'reorderModuleItems'])->name('modules.reorder');

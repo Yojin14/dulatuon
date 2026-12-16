@@ -1,5 +1,10 @@
 import {
+    DIFFICULTIES,
+    DIFFICULTY_META,
+    DifficultyBadge,
+    DifficultyPicker,
     GAME_ITEM_LABELS,
+    GAME_TYPE_DIFFICULTY,
     GAME_TYPE_META,
     SIMULATION_GAMES,
     SIMULATION_NOTES,
@@ -12,6 +17,7 @@ import {
     type ContentItem,
     type ContentType,
     type Game,
+    type GameDifficulty,
     type GameItem,
     type GameType,
     type Meeting,
@@ -1486,8 +1492,17 @@ export interface GameBuilderProps {
     initial?: Game;
     onSave: (g: Game) => void;
     onCancel: () => void;
+    /** The difficulty of the module the game goes in; a different game difficulty asks for confirmation. */
+    moduleDifficulty?: GameDifficulty | null;
+    moduleTitle?: string;
 }
-export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
+export function GameBuilder({
+    initial,
+    onSave,
+    onCancel,
+    moduleDifficulty = null,
+    moduleTitle,
+}: GameBuilderProps) {
     const blankItem = (): GameItem => ({
         prompt: '',
         answer: '',
@@ -1500,6 +1515,17 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
     );
     const [points, setPoints] = useState<number>(initial?.points ?? 100);
     const [lives, setLives] = useState<number>(initial?.lives ?? 3);
+    const [difficulty, setDifficulty] = useState<GameDifficulty | null>(
+        initial ? (initial.difficulty ?? null) : GAME_TYPE_DIFFICULTY[gameType],
+    );
+    const mismatch =
+        moduleDifficulty !== null &&
+        difficulty !== null &&
+        difficulty !== moduleDifficulty;
+    const pickType = (type: GameType) => {
+        setGameType(type);
+        setDifficulty(GAME_TYPE_DIFFICULTY[type]);
+    };
     const [items, setItems] = useState<GameItem[]>(
         initial?.items?.length
             ? initial.items.map((i) => ({
@@ -1576,7 +1602,7 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
     const pointsError = attempted && points <= 0;
     const itemsError = attempted && cleanItems.length < minItems;
 
-    const commit = () =>
+    const commit = (chosen: GameDifficulty | null = difficulty) =>
         onSave({
             id: initial?.id ?? 'game-' + uid(),
             dbId: initial?.dbId,
@@ -1584,6 +1610,7 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
             gameType,
             points,
             lives,
+            difficulty: chosen,
             items: isSimulation ? [] : cleanItems,
         });
 
@@ -1602,31 +1629,55 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
                 <label className="block text-xs font-semibold text-muted-foreground">
                     Game Type
                 </label>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {(Object.keys(GAME_TYPE_META) as GameType[]).map((t) => {
-                        const meta = GAME_TYPE_META[t];
-                        const selected = gameType === t;
-                        return (
-                            <button
-                                key={t}
-                                type="button"
-                                onClick={() => setGameType(t)}
-                                className={`flex flex-col gap-1.5 rounded-2xl border-2 p-3.5 text-left transition-all ${selected ? `${meta.ring} shadow-[0_3px_0_0_var(--color-violet-300)] dark:shadow-none` : 'border-border bg-card hover:border-violet-300'}`}
-                            >
-                                <span
-                                    className={`grid size-10 place-items-center rounded-xl ${meta.chip}`}
-                                >
-                                    <meta.icon className="size-5" />
-                                </span>
-                                <span className="text-sm font-semibold text-foreground">
-                                    {meta.label}
-                                </span>
-                                <span className="text-[11px] leading-snug text-muted-foreground">
-                                    {meta.tagline}
-                                </span>
-                            </button>
-                        );
-                    })}
+                <div className="space-y-4">
+                    {DIFFICULTIES.map((tier) => (
+                        <section
+                            key={tier}
+                            aria-label={`${DIFFICULTY_META[tier].label} games`}
+                        >
+                            <div className="mb-2 flex items-center gap-2">
+                                <DifficultyBadge
+                                    difficulty={tier}
+                                    className="text-[11px]"
+                                />
+                                {moduleDifficulty === tier && (
+                                    <span className="text-[11px] font-medium text-muted-foreground">
+                                        Matches this module
+                                    </span>
+                                )}
+                            </div>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                                {(Object.keys(GAME_TYPE_META) as GameType[])
+                                    .filter(
+                                        (t) => GAME_TYPE_DIFFICULTY[t] === tier,
+                                    )
+                                    .map((t) => {
+                                        const meta = GAME_TYPE_META[t];
+                                        const selected = gameType === t;
+                                        return (
+                                            <button
+                                                key={t}
+                                                type="button"
+                                                onClick={() => pickType(t)}
+                                                className={`flex flex-col gap-1.5 rounded-2xl border-2 p-3.5 text-left transition-all ${selected ? `${meta.ring} shadow-[0_3px_0_0_var(--color-violet-300)] dark:shadow-none` : 'border-border bg-card hover:border-violet-300'}`}
+                                            >
+                                                <span
+                                                    className={`grid size-10 place-items-center rounded-xl ${meta.chip}`}
+                                                >
+                                                    <meta.icon className="size-5" />
+                                                </span>
+                                                <span className="text-sm font-semibold text-foreground">
+                                                    {meta.label}
+                                                </span>
+                                                <span className="text-[11px] leading-snug text-muted-foreground">
+                                                    {meta.tagline}
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                            </div>
+                        </section>
+                    ))}
                 </div>
             </div>
 
@@ -1693,6 +1744,30 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
                 Lives limit attempts per 24h to prevent abuse ·{' '}
                 <span className="font-medium">0 = unlimited</span>
             </p>
+
+            <div className="space-y-1.5">
+                <span
+                    id="game-difficulty-label"
+                    className="block text-xs font-semibold text-muted-foreground"
+                >
+                    Difficulty
+                </span>
+                <DifficultyPicker
+                    value={difficulty}
+                    onChange={setDifficulty}
+                    labelledBy="game-difficulty-label"
+                    className="sm:w-96"
+                />
+                {moduleDifficulty && (
+                    <p className="text-[11px] text-muted-foreground">
+                        This module is set to{' '}
+                        <span className="font-semibold">
+                            {DIFFICULTY_META[moduleDifficulty].label}
+                        </span>
+                        .
+                    </p>
+                )}
+            </div>
 
             {isSimulation && (
                 <p className="rounded-lg border border-orange-200 bg-orange-50 p-3 text-xs text-orange-700 dark:border-orange-900/50 dark:bg-orange-950/30 dark:text-orange-200">
@@ -1840,7 +1915,11 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
                                     <GameIcon className="size-5 text-primary" />
                                 );
                             })()}
-                            {initial ? 'Save Changes?' : 'Add this Game?'}
+                            {mismatch
+                                ? 'Difficulty does not match'
+                                : initial
+                                  ? 'Save Changes?'
+                                  : 'Add this Game?'}
                         </DialogTitle>
                     </DialogHeader>
                     <p className="text-sm text-muted-foreground">
@@ -1850,6 +1929,35 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
                             ` · ${cleanItems.length} ${cleanItems.length === 1 ? itemNoun : `${itemNoun}s`}`}{' '}
                         · {points} pts
                     </p>
+                    {mismatch && moduleDifficulty && difficulty && (
+                        <div
+                            role="alert"
+                            className="flex gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100"
+                        >
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                            <p>
+                                {moduleTitle ? (
+                                    <strong>{moduleTitle}</strong>
+                                ) : (
+                                    'This module'
+                                )}{' '}
+                                is{' '}
+                                <strong>
+                                    {DIFFICULTY_META[moduleDifficulty].label}
+                                </strong>
+                                , but this game is{' '}
+                                <strong>
+                                    {DIFFICULTY_META[difficulty].label}
+                                </strong>
+                                . Students may find it{' '}
+                                {DIFFICULTIES.indexOf(difficulty) >
+                                DIFFICULTIES.indexOf(moduleDifficulty)
+                                    ? 'too hard'
+                                    : 'too easy'}{' '}
+                                at this point in the course.
+                            </p>
+                        </div>
+                    )}
                     <DialogFooter className="gap-2">
                         <Button
                             variant="outline"
@@ -1857,6 +1965,17 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
                         >
                             Cancel
                         </Button>
+                        {mismatch && moduleDifficulty && (
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setConfirming(false);
+                                    commit(moduleDifficulty);
+                                }}
+                            >
+                                Use {DIFFICULTY_META[moduleDifficulty].label}
+                            </Button>
+                        )}
                         <Button
                             onClick={() => {
                                 setConfirming(false);
@@ -1864,7 +1983,11 @@ export function GameBuilder({ initial, onSave, onCancel }: GameBuilderProps) {
                             }}
                             className="bg-violet-600 text-white hover:bg-violet-700"
                         >
-                            {initial ? 'Save Changes' : 'Add Game'}
+                            {mismatch && difficulty
+                                ? `Keep ${DIFFICULTY_META[difficulty].label}`
+                                : initial
+                                  ? 'Save Changes'
+                                  : 'Add Game'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>

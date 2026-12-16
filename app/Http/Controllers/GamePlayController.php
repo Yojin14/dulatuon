@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\CourseGame;
 use App\Models\Enrollment;
 use App\Models\GameAttempt;
+use App\Support\CoursePlacement;
 use App\Support\Realtime;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,6 +24,7 @@ class GamePlayController extends Controller
         $game->load('session.module');
         $courseId = $game->session->module->course_id;
         $this->authoriseAccess($courseId);
+        $this->authorisePlacement($game);
 
         return Inertia::render('games/play', [
             'game' => [
@@ -49,6 +51,7 @@ class GamePlayController extends Controller
         $game->load('session.module');
         $courseId = $game->session->module->course_id;
         $this->authoriseAccess($courseId);
+        $this->authorisePlacement($game);
 
         $data = $request->validate([
             'answers' => 'required|array',
@@ -266,6 +269,25 @@ class GamePlayController extends Controller
             ->where('course_id', $courseId)
             ->where('status', 'active')
             ->firstOrFail();
+    }
+
+    /**
+     * A student can only play the games their pre-test level opens.
+     */
+    private function authorisePlacement(CourseGame $game): void
+    {
+        $user = auth()->user();
+
+        if ($user->role !== 'student') {
+            return;
+        }
+
+        $module = $game->session->module;
+        abort_unless(
+            CoursePlacement::opens(CoursePlacement::forStudent($module->course_id, $user->id), $module),
+            403,
+            'This game opens at a different pre-test level.',
+        );
     }
 
     private function matches(string $given, string $answer): bool

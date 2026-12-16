@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -29,7 +28,7 @@ class Role extends Model
         $this->permissions()->delete();
         if (! empty($permissions)) {
             $this->permissions()->createMany(
-                array_map(fn($p) => ['permission' => $p], array_unique($permissions))
+                array_map(fn ($p) => ['permission' => $p], array_unique($permissions))
             );
         }
     }

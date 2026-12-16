@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\QuizRole;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -21,10 +22,12 @@ class Quiz extends Model
         'points',
         'due_date',
         'status',
+        'role',
     ];
 
     protected $casts = [
         'due_date' => 'datetime',
+        'role' => QuizRole::class,
     ];
 
     public function course(): BelongsTo

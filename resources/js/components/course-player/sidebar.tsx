@@ -1,6 +1,10 @@
 import {
     CONTENT_META,
+    DIFFICULTIES,
+    DIFFICULTY_META,
+    DifficultyBadge,
     GAME_TYPE_META,
+    PLACEMENT_LEVEL,
     lessonLabel,
 } from '@/components/course-player/helpers';
 import {
@@ -8,8 +12,11 @@ import {
     type ContentItem,
     type CourseModule,
     type Game,
+    type GameDifficulty,
     type LessonGroup,
     type ModuleItem,
+    type Placement,
+    type Quiz,
     type Session,
 } from '@/components/course-player/types';
 import { Button } from '@/components/ui/button';
@@ -45,9 +52,10 @@ import {
     CheckCircle2,
     ChevronDown,
     ChevronRight,
+    ClipboardCheck,
     ClipboardList,
+    Flag,
     GripVertical,
-    Layers,
     Lock,
     PenLine,
     Pencil,
@@ -56,7 +64,7 @@ import {
     Trash2,
     Video,
 } from 'lucide-react';
-import { memo, useRef, useState } from 'react';
+import { memo, useRef, useState, type ReactNode } from 'react';
 
 // ─── Sidebar Session (with drag-and-drop support) ─────────────────────────────
 export interface SidebarSessionProps {
@@ -418,6 +426,7 @@ export const SidebarSession = memo(function SidebarSession({
                                 >
                                     {g.title}
                                 </span>
+                                <DifficultyBadge difficulty={g.difficulty} />
                                 {completed ? (
                                     <CheckCircle2 className="h-3 w-3 shrink-0 text-violet-500" />
                                 ) : (
@@ -471,6 +480,8 @@ export const SidebarSession = memo(function SidebarSession({
 export interface SidebarLessonGroupProps {
     group: LessonGroup;
     editMode: boolean;
+    /** Whether a lesson in this group is still locked for the student. */
+    isLocked?: (sessionId: string) => boolean;
     completedContents?: Set<number>;
     completedGames?: Set<number>;
     activeSessionId: string | null;
@@ -492,6 +503,7 @@ export interface SidebarLessonGroupProps {
 export const SidebarLessonGroup = memo(function SidebarLessonGroup({
     group,
     editMode,
+    isLocked,
     completedContents,
     completedGames,
     activeSessionId,
@@ -655,6 +667,7 @@ export const SidebarLessonGroup = memo(function SidebarLessonGroup({
                                     session={session}
                                     editMode={editMode}
                                     indent
+                                    locked={isLocked?.(session.id) ?? false}
                                     completedContents={completedContents}
                                     completedGames={completedGames}
                                     isActive={activeSessionId === session.id}
@@ -800,8 +813,11 @@ export interface SidebarModuleProps {
     onSelectSession: (session: Session) => void;
     onDelete: () => void;
     onRename: (title: string) => void;
-    onTogglePrerequisite?: (val: boolean) => void;
-    isStudent?: boolean;
+    onChangeDifficulty?: (difficulty: GameDifficulty | null) => void;
+    /** Lessons the student cannot open yet. */
+    lockedLessons?: Set<string>;
+    /** Why the whole module is locked, shown in place of "Locked". */
+    lockNote?: string;
     onAddItem: (type: 'session' | 'lesson-group', title: string) => void;
     onDeleteItem: (itemId: string) => void;
     onRenameItem: (itemId: string, title: string) => void;
@@ -833,8 +849,9 @@ export const SidebarModule = memo(function SidebarModule({
     onSelectSession,
     onDelete,
     onRename,
-    onTogglePrerequisite,
-    isStudent = false,
+    onChangeDifficulty,
+    lockedLessons,
+    lockNote,
     onAddItem,
     onDeleteItem,
     onRenameItem,
@@ -876,106 +893,117 @@ export const SidebarModule = memo(function SidebarModule({
         }
     };
 
-    const flatSessions = mod.items.filter(
-        (i) => i.itemType === 'session',
-    ) as Session[];
-    const isPrereqLocked = (item: ModuleItem): boolean => {
-        if (
-            editMode ||
-            !isStudent ||
-            !mod.prerequisite ||
-            item.itemType !== 'session'
-        )
-            return false;
-        const idx = flatSessions.findIndex((s) => s.id === item.id);
-        if (idx <= 0) return false;
-        const prev = flatSessions[idx - 1];
-        if (prev.contents.length === 0) return !viewedIds.has(prev.id);
-        return !prev.contents.every(
-            (c) => c.dbId != null && completedContents?.has(c.dbId),
-        );
-    };
+    const isLocked = (sessionId: string): boolean =>
+        !editMode && !!lockedLessons?.has(sessionId);
+    const moduleLessons = mod.items.flatMap((item) =>
+        item.itemType === 'session' ? [item] : item.sessions,
+    );
+    const moduleLocked =
+        moduleLessons.length > 0 &&
+        moduleLessons.every((lesson) => isLocked(lesson.id));
+
+    const {
+        attributes,
+        listeners,
+        setNodeRef,
+        transform,
+        transition,
+        isDragging,
+    } = useSortable({ id: mod.id, disabled: !editMode });
 
     return (
-        <div className="overflow-hidden rounded-2xl border bg-card shadow-panel">
-            <button
-                onClick={() => setOpen((v) => !v)}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-accent/50"
-            >
-                <div className="grid size-9 shrink-0 place-items-center bg-(--world-accent,var(--color-violet-600)) font-display text-sm font-extrabold text-white [clip-path:polygon(50%_0,93%_25%,93%_75%,50%_100%,7%_75%,7%_25%)]">
-                    {moduleIndex + 1}
-                </div>
-                <div className="min-w-0 flex-1">
-                    {renaming ? (
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                if (renameVal.trim()) {
-                                    onRename(renameVal.trim());
-                                    setRenaming(false);
-                                }
-                            }}
-                            className="flex items-center gap-1"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <Input
-                                value={renameVal}
-                                onChange={(e) => setRenameVal(e.target.value)}
-                                className="h-6 flex-1 text-xs font-semibold"
-                                autoFocus
-                            />
-                            <Button
-                                type="submit"
-                                size="sm"
-                                className="h-6 bg-primary px-2 text-xs text-white hover:bg-primary/90"
-                            >
-                                ✓
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-6 px-1 text-xs"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    setRenaming(false);
-                                }}
-                            >
-                                ✕
-                            </Button>
-                        </form>
-                    ) : (
-                        <p className="truncate text-sm font-semibold text-foreground">
-                            {mod.title}
-                        </p>
-                    )}
-                    <p className="text-[11px] text-muted-foreground">
-                        {sessionCount}{' '}
-                        {sessionCount === 1 ? 'lesson' : 'lessons'}
-                    </p>
-                </div>
-                {open ? (
-                    <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-                ) : (
-                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                )}
-            </button>
-
-            {/* Top edit bar: rename */}
-            {editMode && !renaming && (
-                <div className="flex items-center gap-1 border-t border-border px-4 py-1.5">
+        <div
+            ref={setNodeRef}
+            style={{
+                transform: CSS.Transform.toString(transform),
+                transition,
+                opacity: isDragging ? 0.4 : 1,
+                zIndex: isDragging ? 50 : undefined,
+            }}
+            className="relative overflow-hidden rounded-2xl border bg-card shadow-panel"
+        >
+            <div className="flex items-stretch">
+                {editMode && (
                     <button
-                        className="rounded p-1 text-muted-foreground hover:text-violet-600"
-                        title="Rename module"
-                        onClick={() => {
-                            setRenaming(true);
-                            setRenameVal(mod.title);
-                        }}
+                        {...attributes}
+                        {...listeners}
+                        title="Drag to reorder"
+                        className="flex shrink-0 cursor-grab touch-none items-center pl-2 text-muted-foreground/60 hover:text-violet-600 active:cursor-grabbing"
                     >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <GripVertical className="h-4 w-4" />
                     </button>
-                </div>
-            )}
+                )}
+                <button
+                    onClick={() => setOpen((v) => !v)}
+                    className={`flex min-w-0 flex-1 items-center gap-3 py-3.5 pr-4 text-left transition hover:bg-accent/50 ${editMode ? 'pl-2' : 'pl-4'}`}
+                >
+                    <div className="grid size-9 shrink-0 place-items-center bg-(--world-accent,var(--color-violet-600)) font-display text-sm font-extrabold text-white [clip-path:polygon(50%_0,93%_25%,93%_75%,50%_100%,7%_75%,7%_25%)]">
+                        {moduleIndex + 1}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        {renaming ? (
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    if (renameVal.trim()) {
+                                        onRename(renameVal.trim());
+                                        setRenaming(false);
+                                    }
+                                }}
+                                className="flex items-center gap-1"
+                                onClick={(e) => e.stopPropagation()}
+                            >
+                                <Input
+                                    value={renameVal}
+                                    onChange={(e) =>
+                                        setRenameVal(e.target.value)
+                                    }
+                                    className="h-6 flex-1 text-xs font-semibold"
+                                    autoFocus
+                                />
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    className="h-6 bg-primary px-2 text-xs text-white hover:bg-primary/90"
+                                >
+                                    ✓
+                                </Button>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-6 px-1 text-xs"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setRenaming(false);
+                                    }}
+                                >
+                                    ✕
+                                </Button>
+                            </form>
+                        ) : (
+                            <p className="truncate text-sm font-semibold text-foreground">
+                                {mod.title}
+                            </p>
+                        )}
+                        <p className="flex flex-wrap items-center gap-1 text-[11px] text-muted-foreground">
+                            {moduleLocked && <Lock className="h-3 w-3" />}
+                            {sessionCount}{' '}
+                            {sessionCount === 1 ? 'lesson' : 'lessons'}
+                            {moduleLocked && ` · ${lockNote ?? 'Locked'}`}
+                            <DifficultyBadge
+                                difficulty={mod.difficulty}
+                                className="ml-1 text-[10px]"
+                            />
+                        </p>
+                    </div>
+                    {open ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    )}
+                </button>
+            </div>
 
             {/* Sessions list */}
             {open && (
@@ -996,6 +1024,7 @@ export const SidebarModule = memo(function SidebarModule({
                                             key={item.id}
                                             group={item}
                                             editMode={editMode}
+                                            isLocked={isLocked}
                                             completedContents={
                                                 completedContents
                                             }
@@ -1049,7 +1078,7 @@ export const SidebarModule = memo(function SidebarModule({
                                         key={item.id}
                                         session={item}
                                         editMode={editMode}
-                                        locked={isPrereqLocked(item)}
+                                        locked={isLocked(item.id)}
                                         completedContents={completedContents}
                                         completedGames={completedGames}
                                         isActive={activeSessionId === item.id}
@@ -1145,33 +1174,46 @@ export const SidebarModule = memo(function SidebarModule({
                 </div>
             )}
 
-            {/* Bottom footer: prerequisite toggle (left) + delete (right) */}
+            {/* Bottom footer: rename and delete */}
             {editMode && !renaming && (
-                <div className="flex items-center justify-between border-t border-border px-3 py-1.5">
-                    <button
-                        onClick={() =>
-                            onTogglePrerequisite?.(!mod.prerequisite)
+                <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-1">
+                    <select
+                        aria-label={`Difficulty of ${mod.title}`}
+                        value={mod.difficulty ?? ''}
+                        onChange={(e) =>
+                            onChangeDifficulty?.(
+                                (e.target.value ||
+                                    null) as GameDifficulty | null,
+                            )
                         }
-                        title="When enabled, students must complete each lesson before opening the next"
-                        className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition ${
-                            mod.prerequisite
-                                ? 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400'
-                                : 'text-muted-foreground hover:bg-muted hover:text-purple-600'
-                        }`}
+                        className="h-6 rounded-md border border-border bg-background px-1.5 text-[11px] text-muted-foreground focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none"
                     >
-                        <Layers className="h-3 w-3" />
-                        Progressive
-                        {mod.prerequisite && (
-                            <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-purple-500" />
-                        )}
-                    </button>
-                    <button
-                        className="rounded p-1 text-muted-foreground hover:text-red-500"
-                        title="Delete module"
-                        onClick={() => setConfirmDelete(true)}
-                    >
-                        <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                        <option value="">No difficulty</option>
+                        {DIFFICULTIES.map((d) => (
+                            <option key={d} value={d}>
+                                {DIFFICULTY_META[d].label}
+                            </option>
+                        ))}
+                    </select>
+                    <div className="flex items-center gap-1">
+                        <button
+                            className="rounded p-1 text-muted-foreground hover:text-violet-600"
+                            title="Rename module"
+                            onClick={() => {
+                                setRenaming(true);
+                                setRenameVal(mod.title);
+                            }}
+                        >
+                            <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                            className="rounded p-1 text-muted-foreground hover:text-red-500"
+                            title="Delete module"
+                            onClick={() => setConfirmDelete(true)}
+                        >
+                            <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
                 </div>
             )}
 
@@ -1223,3 +1265,186 @@ export const STATUS_COLORS: Record<string, string> = {
     draft: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
     archived: 'bg-muted text-muted-foreground dark:text-muted-foreground',
 };
+
+// ─── Sortable module list ─────────────────────────────────────────────────────
+/** Lets the modules inside it be dragged into a new order by their grip handles. */
+export function SortableModuleList({
+    moduleIds,
+    onReorder,
+    children,
+}: {
+    moduleIds: string[];
+    onReorder: (fromIndex: number, toIndex: number) => void;
+    children: ReactNode;
+}) {
+    const sensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+        useSensor(KeyboardSensor, {
+            coordinateGetter: sortableKeyboardCoordinates,
+        }),
+    );
+
+    const handleDragEnd = ({ active, over }: DragEndEvent) => {
+        if (!over || active.id === over.id) {
+            return;
+        }
+        const fromIndex = moduleIds.indexOf(String(active.id));
+        const toIndex = moduleIds.indexOf(String(over.id));
+        if (fromIndex !== -1 && toIndex !== -1) {
+            onReorder(fromIndex, toIndex);
+        }
+    };
+
+    return (
+        <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handleDragEnd}
+        >
+            <SortableContext
+                items={moduleIds}
+                strategy={verticalListSortingStrategy}
+            >
+                {children}
+            </SortableContext>
+        </DndContext>
+    );
+}
+
+// ─── Course gates (pre-test before the course, post-test after it) ─────────────
+/** What still stands between a student and the post-test. */
+export interface PosttestStatus {
+    open: boolean;
+    pretestTaken: boolean;
+    readingsLeft: number;
+    gamesLeft: number;
+}
+
+const plural = (count: number, word: string) =>
+    `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/**
+ * A course gate, pinned above or below the modules: never numbered, never
+ * dragged. For students it shows their pre-test level, or what the post-test
+ * still waits on.
+ */
+export function CourseGateCard({
+    kind,
+    quiz,
+    active,
+    isStudent,
+    placement,
+    posttest,
+    onSelect,
+}: {
+    kind: 'pretest' | 'posttest';
+    quiz: Quiz;
+    active: boolean;
+    isStudent: boolean;
+    placement?: Placement | null;
+    posttest?: PosttestStatus | null;
+    onSelect: () => void;
+}) {
+    const isPre = kind === 'pretest';
+    const locked = isStudent && !isPre && posttest ? !posttest.open : false;
+    const Icon = locked ? Lock : isPre ? ClipboardCheck : Flag;
+
+    let status: ReactNode;
+    let detail: string | null = null;
+    if (!isStudent) {
+        status = `${plural(quiz.questions.length, 'question')}${quiz.timeLimit ? ` · ${quiz.timeLimit} min` : ''}`;
+    } else if (isPre) {
+        if (placement?.taken && placement.level) {
+            const open = DIFFICULTIES.slice(
+                0,
+                DIFFICULTIES.indexOf(placement.level) + 1,
+            ).map((d) => DIFFICULTY_META[d].label);
+            status = (
+                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="size-3" />
+                    Done
+                    {placement.score !== null &&
+                        ` · ${Math.round(placement.score)}%`}
+                    {` · ${PLACEMENT_LEVEL[placement.level]}`}
+                </span>
+            );
+            detail =
+                open.length === 3
+                    ? 'All games are open'
+                    : `${open.join(' and ')} games are open`;
+        } else {
+            status = (
+                <span className="font-semibold text-amber-600 dark:text-amber-400">
+                    Start here
+                </span>
+            );
+            detail = 'Your score opens your games';
+        }
+    } else if (posttest?.open) {
+        status = (
+            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                Ready to take
+            </span>
+        );
+    } else if (posttest) {
+        status = 'Opens when you finish the course';
+        detail = [
+            !posttest.pretestTaken && 'Take the Pre-Test',
+            posttest.readingsLeft > 0 &&
+                `${plural(posttest.readingsLeft, 'reading')} left`,
+            posttest.gamesLeft > 0 &&
+                `${plural(posttest.gamesLeft, 'game')} left`,
+        ]
+            .filter(Boolean)
+            .join(' · ');
+    }
+
+    return (
+        <button
+            type="button"
+            onClick={onSelect}
+            disabled={locked}
+            aria-current={active ? 'true' : undefined}
+            className={`flex w-full items-center gap-3 rounded-2xl border-2 border-dashed px-3 py-2.5 text-left transition-colors focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none ${
+                active
+                    ? 'border-violet-400 bg-violet-50 dark:border-violet-500 dark:bg-violet-500/10'
+                    : locked
+                      ? 'cursor-not-allowed border-border bg-muted/40'
+                      : 'border-violet-200 bg-card hover:border-violet-400 dark:border-violet-800'
+            }`}
+        >
+            <span
+                className={`grid size-9 shrink-0 place-items-center rounded-xl ${
+                    locked
+                        ? 'bg-muted text-muted-foreground'
+                        : 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300'
+                }`}
+            >
+                <Icon className="size-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+                <span className="block text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
+                    {isPre ? 'Before you start' : 'After you finish'}
+                </span>
+                <span
+                    className={`block text-sm font-semibold ${locked ? 'text-muted-foreground' : 'text-foreground'}`}
+                >
+                    {isPre ? 'Pre-Test' : 'Post-Test'}
+                </span>
+                {status && (
+                    <span className="block text-[11px] text-muted-foreground">
+                        {status}
+                    </span>
+                )}
+                {detail && (
+                    <span className="block text-[11px] text-muted-foreground/80">
+                        {detail}
+                    </span>
+                )}
+            </span>
+            {!locked && (
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+            )}
+        </button>
+    );
+}

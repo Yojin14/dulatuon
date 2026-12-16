@@ -1,6 +1,10 @@
 import {
     type ContentType,
+    type CourseModule,
+    type GameDifficulty,
     type GameType,
+    type Placement,
+    type Session,
 } from '@/components/course-player/types';
 import { FilePdf, YoutubeLogo } from '@phosphor-icons/react';
 import {
@@ -27,6 +31,59 @@ import {
 export function lessonLabel(title: string): string {
     return title.replace(/^session(\s*\d+)$/i, 'Lesson$1');
 }
+/** Every lesson in the course, in the order a student meets them: module by module, lesson groups opened in place. */
+export function lessonsInOrder(modules: CourseModule[]): Session[] {
+    return modules.flatMap((mod) =>
+        mod.items.flatMap((item) =>
+            item.itemType === 'session' ? [item] : item.sessions,
+        ),
+    );
+}
+
+/** The level names a pre-test score places a student at, by game difficulty. */
+export const PLACEMENT_LEVEL: Record<GameDifficulty, string> = {
+    easy: 'Beginning',
+    moderate: 'Developing',
+    hard: 'Proficient',
+};
+
+/**
+ * In a course with a pre-test, the game modules a student cannot open: every
+ * module harder than their level, or all of them until the pre-test is taken.
+ */
+export function placementClosedModules(
+    modules: CourseModule[],
+    placement: Placement | null | undefined,
+): Set<string> {
+    if (!placement) {
+        return new Set();
+    }
+
+    return new Set(
+        modules
+            .filter(
+                (m) =>
+                    m.difficulty &&
+                    (!placement.level ||
+                        DIFFICULTIES.indexOf(m.difficulty) >
+                            DIFFICULTIES.indexOf(placement.level)),
+            )
+            .map((m) => m.id),
+    );
+}
+
+/** The lessons a student cannot open yet: every lesson in a closed module. */
+export function lockedLessonIds(
+    modules: CourseModule[],
+    closedModules: Set<string>,
+): Set<string> {
+    return new Set(
+        lessonsInOrder(modules.filter((m) => closedModules.has(m.id))).map(
+            (lesson) => lesson.id,
+        ),
+    );
+}
+
 export function uid() {
     return Math.random().toString(36).slice(2, 9);
 }
@@ -165,6 +222,104 @@ export function isIOSDevice(): boolean {
 export const noopSubscribe = (): (() => void) => () => {};
 
 // ─── Games ────────────────────────────────────────────────────────────────────
+/** Label and colours for a game's difficulty tag. */
+export const DIFFICULTY_META: Record<
+    GameDifficulty,
+    { label: string; className: string }
+> = {
+    easy: {
+        label: 'Easy',
+        className:
+            'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    },
+    moderate: {
+        label: 'Moderate',
+        className:
+            'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+    },
+    hard: {
+        label: 'Hard',
+        className:
+            'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300',
+    },
+};
+
+export const DIFFICULTIES: GameDifficulty[] = ['easy', 'moderate', 'hard'];
+
+/**
+ * The tier each game type starts at. The 3D labs follow their mission order;
+ * the classic games sit where their kind of thinking fits best.
+ */
+export const GAME_TYPE_DIFFICULTY: Record<GameType, GameDifficulty> = {
+    fault_lab: 'moderate',
+    shake_town: 'moderate',
+    memory_match: 'easy',
+    hangman: 'easy',
+    wave_tank: 'hard',
+    quake_tracker: 'easy',
+    quiz_quest: 'moderate',
+    word_scramble: 'moderate',
+    ground_test: 'hard',
+    quake_ready: 'easy',
+    crossword: 'hard',
+};
+
+/** Segmented None / Easy / Moderate / Hard control, shared by modules and games. */
+export function DifficultyPicker({
+    value,
+    onChange,
+    labelledBy,
+    className = '',
+}: {
+    value: GameDifficulty | null;
+    onChange: (value: GameDifficulty | null) => void;
+    labelledBy?: string;
+    className?: string;
+}) {
+    return (
+        <div
+            role="radiogroup"
+            aria-labelledby={labelledBy}
+            className={`grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 ${className}`}
+        >
+            {([null, ...DIFFICULTIES] as const).map((option) => (
+                <button
+                    key={option ?? 'none'}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === option}
+                    onClick={() => onChange(option)}
+                    className={`min-h-8 cursor-pointer rounded-lg text-xs font-semibold transition-colors ${value === option ? `${option ? DIFFICULTY_META[option].className : 'bg-card text-foreground'} shadow-sm` : 'text-muted-foreground hover:text-foreground'}`}
+                >
+                    {option ? DIFFICULTY_META[option].label : 'None'}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+/** A small tag for a game's difficulty; renders nothing when the game has none. */
+export function DifficultyBadge({
+    difficulty,
+    className = '',
+}: {
+    difficulty?: GameDifficulty | null;
+    className?: string;
+}) {
+    if (!difficulty) {
+        return null;
+    }
+    const meta = DIFFICULTY_META[difficulty];
+
+    return (
+        <span
+            className={`inline-flex shrink-0 items-center rounded px-1.5 py-px text-[10px] font-bold ${meta.className} ${className}`}
+        >
+            {meta.label}
+        </span>
+    );
+}
+
 export const GAME_TYPE_META: Record<
     GameType,
     {

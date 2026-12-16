@@ -1,4 +1,5 @@
 import {
+    DIFFICULTY_META,
     GAME_TYPE_META,
     SIMULATION_GAMES,
     extractYouTubeId,
@@ -10,6 +11,7 @@ import {
     type AssignmentSubmission,
     type ContentItem,
     type Game,
+    type GameDifficulty,
     type Quiz,
 } from '@/components/course-player/types';
 import { HudPill } from '@/components/game/hud-pill';
@@ -31,6 +33,7 @@ import {
     File,
     FilePlus,
     FileText,
+    Gauge,
     Heart,
     Link2,
     PenLine,
@@ -175,6 +178,7 @@ export function ContentViewer({
                 }
             >
                 <FlipbookReader
+                    key={content.id}
                     fill
                     pages={content.pages ?? []}
                     title={content.title}
@@ -193,7 +197,10 @@ export function ContentViewer({
                         <div className="h-[70vh] animate-pulse rounded-3xl bg-muted" />
                     }
                 >
-                    <FlipbookReader pages={content.pages ?? []} />
+                    <FlipbookReader
+                        key={content.id}
+                        pages={content.pages ?? []}
+                    />
                 </Suspense>
                 {content.description && (
                     <div className="rounded-2xl bg-muted/50 px-4 py-3">
@@ -310,6 +317,13 @@ export function ContentViewer({
  * What a game is before you launch it: the game itself playing on a loop, the rules
  * in brief. Only "Play" opens the game tab.
  */
+/** Difficulty pill colours for the dark game card. */
+const DIFFICULTY_ON_DARK: Record<GameDifficulty, string> = {
+    easy: 'bg-emerald-400/15 text-emerald-200 ring-emerald-300/30',
+    moderate: 'bg-amber-400/15 text-amber-200 ring-amber-300/30',
+    hard: 'bg-rose-400/15 text-rose-200 ring-rose-300/30',
+};
+
 export function GamePreview({
     game,
     completed,
@@ -398,6 +412,17 @@ export function GamePreview({
                                         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/15 px-2.5 py-1 text-xs font-bold text-emerald-200 ring-1 ring-emerald-300/30">
                                             <CheckCircle2 className="size-3.5" />
                                             Cleared
+                                        </span>
+                                    )}
+                                    {game.difficulty && (
+                                        <span
+                                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${DIFFICULTY_ON_DARK[game.difficulty]}`}
+                                        >
+                                            <Gauge className="size-3.5" />
+                                            {
+                                                DIFFICULTY_META[game.difficulty]
+                                                    .label
+                                            }
                                         </span>
                                     )}
                                     <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-bold ring-1 ring-white/10">
@@ -678,7 +703,7 @@ export function QuizViewer({
                                             <XCircle className="size-4" />
                                         )}
                                     </span>
-                                    <p className="flex-1 font-display text-lg leading-snug font-bold tracking-[-0.01em]">
+                                    <p className="flex-1 font-display text-lg leading-snug font-bold tracking-[-0.01em] whitespace-pre-line">
                                         {q.question}
                                     </p>
                                 </div>
@@ -748,7 +773,7 @@ export function QuizViewer({
                     <p className="text-sm font-semibold text-muted-foreground">
                         Question {i + 1} of {quiz.questions.length}
                     </p>
-                    <p className="mt-1 mb-4 font-display text-lg leading-snug font-bold tracking-[-0.01em] text-foreground">
+                    <p className="mt-1 mb-4 font-display text-lg leading-snug font-bold tracking-[-0.01em] whitespace-pre-line text-foreground">
                         {q.question}
                     </p>
                     <div className="grid gap-2.5">
@@ -785,6 +810,165 @@ export const ACCEPTED_TYPES =
     '.pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.gif,.webp,.heic';
 export const ACCEPTED_LABEL =
     'PDF, Word (.docx), Excel (.xlsx), or image files';
+
+/**
+ * The quiz as it appears inside the course: a start screen. The quiz itself
+ * opens in its own tab, and the score here refreshes when the student comes back.
+ */
+export function QuizStartCard({
+    quiz,
+    courseId,
+    isStudent,
+    onAttempted,
+}: {
+    quiz: Quiz;
+    courseId: string | number | null;
+    isStudent: boolean;
+    /** Called once the student has a saved attempt, so the lesson counts it as done. */
+    onAttempted?: () => void;
+}) {
+    const [result, setResult] = useState<QuizServerResult | null>(null);
+    const attemptsUrl =
+        isStudent && courseId && quiz.dbId
+            ? `/curriculum/${courseId}/quizzes/${quiz.dbId}/attempts`
+            : null;
+    const takeUrl =
+        courseId && quiz.dbId
+            ? `/my-course/${courseId}/quizzes/${quiz.dbId}`
+            : null;
+    const onAttemptedRef = useRef(onAttempted);
+    useEffect(() => {
+        onAttemptedRef.current = onAttempted;
+    }, [onAttempted]);
+
+    useEffect(() => {
+        if (!attemptsUrl) {
+            return;
+        }
+        let cancelled = false;
+        const load = () =>
+            fetch(attemptsUrl, {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((data: QuizServerResult | null) => {
+                    if (cancelled || !data) {
+                        return;
+                    }
+                    setResult(data);
+                    if (data.attempts > 0) {
+                        onAttemptedRef.current?.();
+                    }
+                })
+                .catch(() => undefined);
+
+        load();
+        // The quiz is taken in another tab: pick up the new score on return.
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') {
+                load();
+            }
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        window.addEventListener('focus', load);
+
+        return () => {
+            cancelled = true;
+            document.removeEventListener('visibilitychange', onVisible);
+            window.removeEventListener('focus', load);
+        };
+    }, [attemptsUrl]);
+
+    const count = quiz.questions.length;
+    const attempted = (result?.attempts ?? 0) > 0;
+    const facts = [
+        `${count} ${count === 1 ? 'question' : 'questions'}`,
+        quiz.timeLimit ? `${quiz.timeLimit} minutes` : null,
+        'Multiple choice',
+    ].filter(Boolean);
+
+    return (
+        <section className="rounded-3xl border bg-card p-6 shadow-panel sm:p-8">
+            <p className="text-eyebrow text-violet-600 dark:text-violet-300">
+                Checkpoint quiz
+            </p>
+            <h2 className="mt-1.5 font-display text-2xl leading-tight font-bold tracking-[-0.02em] text-balance text-foreground">
+                {quiz.title}
+            </h2>
+            {quiz.description && (
+                <p className="mt-2 max-w-[65ch] text-sm leading-relaxed text-muted-foreground">
+                    {quiz.description}
+                </p>
+            )}
+
+            <ul className="mt-5 flex flex-wrap gap-2">
+                {facts.map((fact) => (
+                    <li
+                        key={fact}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-semibold text-foreground/80"
+                    >
+                        <ClipboardList className="size-3.5 text-muted-foreground" />
+                        {fact}
+                    </li>
+                ))}
+            </ul>
+
+            {attempted && result?.latest && (
+                <div className="mt-5 flex items-center gap-4 rounded-2xl bg-emerald-50 p-4 dark:bg-emerald-950/30">
+                    <ProgressRing
+                        value={result.latest.score}
+                        size={56}
+                        stroke={6}
+                    >
+                        <span className="font-display text-sm font-extrabold">
+                            {result.latest.score}%
+                        </span>
+                    </ProgressRing>
+                    <div className="text-sm">
+                        <p className="font-bold text-emerald-800 dark:text-emerald-200">
+                            Last score: {result.latest.correct} of{' '}
+                            {result.latest.total} correct
+                        </p>
+                        <p className="text-emerald-700/80 dark:text-emerald-300/80">
+                            Best {result.best}% · {result.attempts}{' '}
+                            {result.attempts === 1 ? 'attempt' : 'attempts'}
+                        </p>
+                    </div>
+                </div>
+            )}
+
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center">
+                {takeUrl && count > 0 ? (
+                    <Button
+                        asChild
+                        size="lg"
+                        className="h-12 text-base sm:min-w-44"
+                    >
+                        <a href={takeUrl} target="_blank" rel="noopener">
+                            <Play className="fill-current" />
+                            {!isStudent
+                                ? 'Preview quiz'
+                                : attempted
+                                  ? 'View results'
+                                  : 'Start quiz'}
+                            <ExternalLink className="size-4 opacity-70" />
+                        </a>
+                    </Button>
+                ) : (
+                    <Button size="lg" className="h-12 text-base" disabled>
+                        {count === 0
+                            ? 'No questions added yet'
+                            : 'Save the course to open the quiz'}
+                    </Button>
+                )}
+                <p className="text-xs text-muted-foreground">
+                    Opens in a new tab. Come back here when you are done.
+                </p>
+            </div>
+        </section>
+    );
+}
 
 export function fmtBytes(bytes: number) {
     if (bytes < 1024) return `${bytes} B`;

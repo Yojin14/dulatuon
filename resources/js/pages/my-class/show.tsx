@@ -3,17 +3,24 @@ import {
     AnnouncementFooterButton,
     AnnouncementsPanel,
 } from '@/components/course-player/announcements';
+import { CourseOverview } from '@/components/course-player/course-overview';
 import {
     CONTENT_META,
+    DifficultyPicker,
+    PLACEMENT_LEVEL,
     capi,
     capiFormProgress,
     extractYouTubeId,
     lessonLabel,
+    lessonsInOrder,
+    lockedLessonIds,
+    placementClosedModules,
 } from '@/components/course-player/helpers';
 import {
-    LEVEL_COLORS,
-    STATUS_COLORS,
+    CourseGateCard,
+    type PosttestStatus,
     SidebarModule,
+    SortableModuleList,
 } from '@/components/course-player/sidebar';
 import {
     type Assessment,
@@ -21,19 +28,21 @@ import {
     type ContentItem,
     type Course,
     type CourseData,
+    type CourseGates,
     type CourseModule,
     type Game,
+    type GameDifficulty,
     type LessonGroup,
     type Meeting,
     type ModuleItem,
+    type Quiz,
     type Session,
 } from '@/components/course-player/types';
 import {
     AssignmentViewer,
     ContentViewer,
     GamePreview,
-    type QuizSavedState,
-    QuizViewer,
+    QuizStartCard,
 } from '@/components/course-player/viewers';
 import { PORTAL_GRADIENT } from '@/components/dashboards/shared';
 import {
@@ -53,6 +62,7 @@ import AppLayout from '@/layouts/app-layout';
 import { toast } from '@/lib/toast';
 import { worldFor, worldStyle } from '@/lib/worlds';
 import { type BreadcrumbItem, type SharedData } from '@/types';
+import { arrayMove } from '@dnd-kit/sortable';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import {
@@ -64,12 +74,13 @@ import {
     ChevronRight,
     ChevronsLeft,
     ChevronsRight,
+    ClipboardCheck,
+    Flag,
     FolderOpen,
-    GraduationCap,
     GripVertical,
     Info,
-    Layers,
     LayoutList,
+    Lock,
     Maximize,
     Megaphone,
     Minimize,
@@ -78,7 +89,6 @@ import {
     Plus,
     Trophy,
     Upload,
-    User,
     XCircle,
 } from 'lucide-react';
 import {
@@ -93,6 +103,11 @@ import {
 } from 'react';
 
 // Teachers' edit panel (and every builder behind it) only downloads in edit mode.
+const QuizBuilder = lazy(() =>
+    import('@/components/course-player/builders').then((m) => ({
+        default: m.QuizBuilder,
+    })),
+);
 const ContentPanelEditor = lazy(() =>
     import('@/components/course-player/content-panel-editor').then((m) => ({
         default: m.ContentPanelEditor,
@@ -226,9 +241,52 @@ const DUMMY_COURSE: Course = {
 // ─── Teacher Course Detail ────────────────────────────────────────────────────
 const COURSE_PANEL_KEY = 'dulatuon:course-panel';
 
+/** A course gate in the folded rail, dashed like its card in the open panel. */
+function RailGateButton({
+    kind,
+    active,
+    locked,
+    onSelect,
+}: {
+    kind: 'pretest' | 'posttest';
+    active: boolean;
+    locked: boolean;
+    onSelect: () => void;
+}) {
+    const label = kind === 'pretest' ? 'Pre-Test' : 'Post-Test';
+    const Icon = locked ? Lock : kind === 'pretest' ? ClipboardCheck : Flag;
+
+    return (
+        <button
+            type="button"
+            onClick={onSelect}
+            disabled={locked}
+            title={
+                locked ? `${label}: opens when you finish the course` : label
+            }
+            aria-label={label}
+            aria-current={active ? 'true' : undefined}
+            className={`grid size-9 shrink-0 place-items-center rounded-xl border-2 border-dashed transition-colors focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:outline-none ${
+                active
+                    ? 'border-violet-400 bg-violet-100 text-violet-700 dark:border-violet-500 dark:bg-violet-500/15 dark:text-violet-300'
+                    : locked
+                      ? 'cursor-not-allowed border-border bg-muted/40 text-muted-foreground'
+                      : 'cursor-pointer border-violet-200 bg-card text-violet-700 hover:border-violet-400 dark:border-violet-800 dark:text-violet-300'
+            }`}
+        >
+            <Icon className="size-4" />
+        </button>
+    );
+}
+
 /** The lesson panel folded into a slim rail: modules, leaderboard and announcements stay one click away. */
 function CourseRail({
     modules,
+    activeModuleId,
+    gates,
+    activeGate,
+    posttestLocked,
+    onSelectGate,
     onExpand,
     onOpenLeaderboard,
     onOpenAnnouncements,
@@ -237,6 +295,11 @@ function CourseRail({
     showLeaderboard,
 }: {
     modules: CourseModule[];
+    activeModuleId: string | null;
+    gates: CourseGates;
+    activeGate: 'pretest' | 'posttest' | null;
+    posttestLocked: boolean;
+    onSelectGate: (kind: 'pretest' | 'posttest') => void;
     onExpand: () => void;
     onOpenLeaderboard: () => void;
     onOpenAnnouncements: () => void;
@@ -263,18 +326,59 @@ function CourseRail({
             </button>
             <span className="h-px w-8 bg-border" aria-hidden />
             <div className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto">
-                {modules.map((mod, i) => (
-                    <button
-                        key={mod.id}
-                        type="button"
-                        onClick={onExpand}
-                        title={mod.title}
-                        aria-label={`Module ${i + 1}: ${mod.title}`}
-                        className="grid size-9 shrink-0 cursor-pointer place-items-center bg-primary font-display text-sm font-extrabold text-primary-foreground transition-opacity [clip-path:polygon(50%_0,93%_25%,93%_75%,50%_100%,7%_75%,7%_25%)] hover:opacity-85"
-                    >
-                        {i + 1}
-                    </button>
-                ))}
+                {gates.pretest && (
+                    <RailGateButton
+                        kind="pretest"
+                        active={activeGate === 'pretest'}
+                        locked={false}
+                        onSelect={() => onSelectGate('pretest')}
+                    />
+                )}
+                {modules.map((mod, i) => {
+                    const isCurrent = mod.id === activeModuleId;
+
+                    return (
+                        <div
+                            key={mod.id}
+                            className="relative flex w-16 shrink-0 justify-center"
+                        >
+                            {isCurrent && (
+                                <span
+                                    aria-hidden
+                                    className="absolute top-1/2 left-0 h-7 w-1 -translate-y-1/2 rounded-r-full bg-(--world-accent,var(--color-violet-600))"
+                                />
+                            )}
+                            <button
+                                type="button"
+                                onClick={onExpand}
+                                title={
+                                    isCurrent
+                                        ? `${mod.title} (you are here)`
+                                        : mod.title
+                                }
+                                aria-label={`Module ${i + 1}: ${mod.title}`}
+                                aria-current={isCurrent ? 'step' : undefined}
+                                className={`grid shrink-0 cursor-pointer place-items-center bg-(--world-accent,var(--color-violet-600)) font-display font-extrabold text-white transition-all [clip-path:polygon(50%_0,93%_25%,93%_75%,50%_100%,7%_75%,7%_25%)] hover:opacity-100 ${
+                                    isCurrent
+                                        ? 'size-11 text-base'
+                                        : activeModuleId
+                                          ? 'size-9 text-sm opacity-45'
+                                          : 'size-9 text-sm'
+                                }`}
+                            >
+                                {i + 1}
+                            </button>
+                        </div>
+                    );
+                })}
+                {gates.posttest && (
+                    <RailGateButton
+                        kind="posttest"
+                        active={activeGate === 'posttest'}
+                        locked={posttestLocked}
+                        onSelect={() => onSelectGate('posttest')}
+                    />
+                )}
             </div>
             <span className="h-px w-8 bg-border" aria-hidden />
             {showLeaderboard && (
@@ -312,6 +416,7 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
         mySubmissions: initialSubmissions,
         canEdit: propCanEdit,
         announcements: initialAnnouncements,
+        gates: initialGates,
     } = usePage<
         {
             courseId?: string;
@@ -322,6 +427,7 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             mySubmissions?: Record<string, AssignmentSubmission>;
             canEdit?: boolean;
             announcements?: AnnouncementData[];
+            gates?: CourseGates;
         } & SharedData
     >().props;
     const [announcements, setAnnouncements] = useState<AnnouncementData[]>(
@@ -429,6 +535,8 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
 
     const [addingModule, setAddingModule] = useState(false);
     const [newModuleTitle, setNewModuleTitle] = useState('');
+    const [newModuleDifficulty, setNewModuleDifficulty] =
+        useState<GameDifficulty | null>(null);
     const [activeSession, setActiveSession] = useState<Session | null>(null);
     const [activeContent, setActiveContent] = useState<ContentItem | null>(
         null,
@@ -451,8 +559,12 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             'leaderboard'
         );
     });
-    // Lesson panel folded to a rail, remembered per browser.
+    // Lesson panel folded to a rail. Students always open the course with it
+    // folded, on the overview; staff get it as they last left it.
     const [panelCollapsed, setPanelCollapsedState] = useState(() => {
+        if (isStudent) {
+            return true;
+        }
         try {
             return (
                 window.localStorage.getItem(COURSE_PANEL_KEY) === 'collapsed'
@@ -463,6 +575,9 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
     });
     const setPanelCollapsed = (collapsed: boolean) => {
         setPanelCollapsedState(collapsed);
+        if (isStudent) {
+            return;
+        }
         try {
             window.localStorage.setItem(
                 COURSE_PANEL_KEY,
@@ -508,9 +623,6 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             return 'curriculum';
         },
     );
-    const [quizResults, setQuizResults] = useState<
-        Record<string, QuizSavedState>
-    >({});
     const [viewedIds, setViewedIds] = useState<Set<string>>(new Set());
     const markViewed = useCallback(
         (id: string) => setViewedIds((prev) => new Set([...prev, id])),
@@ -524,6 +636,54 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
         () => new Set(initialCompletedGameIds ?? []),
         [initialCompletedGameIds],
     );
+    // Follows the live course order, so dragging a module or lesson moves the locks with it.
+    const placement = isStudent ? (courseData?.placement ?? null) : null;
+    const closedModules = useMemo(
+        () => placementClosedModules(course.modules, placement),
+        [course.modules, placement],
+    );
+    const lockedLessons = useMemo(
+        () => lockedLessonIds(course.modules, closedModules),
+        [course.modules, closedModules],
+    );
+    const [gates, setGates] = useState<CourseGates>(
+        initialGates ?? { pretest: null, posttest: null },
+    );
+    // Mirrors the server's rule (CourseGates::posttestRequirements), from live progress.
+    const posttestStatus = useMemo<PosttestStatus | null>(() => {
+        if (!isStudent || !gates.posttest) {
+            return null;
+        }
+        const lessons = lessonsInOrder(
+            course.modules.filter((m) => !closedModules.has(m.id)),
+        );
+        const readingsLeft = lessons
+            .flatMap((l) => l.contents)
+            .filter(
+                (c) => !(c.dbId != null && completedContents.has(c.dbId)),
+            ).length;
+        const gamesLeft = lessons
+            .flatMap((l) => l.games ?? [])
+            .filter(
+                (g) => !(g.dbId != null && completedGames.has(g.dbId)),
+            ).length;
+        const pretestTaken = !placement || placement.taken;
+
+        return {
+            open: pretestTaken && readingsLeft === 0 && gamesLeft === 0,
+            pretestTaken,
+            readingsLeft,
+            gamesLeft,
+        };
+    }, [
+        isStudent,
+        gates.posttest,
+        course.modules,
+        closedModules,
+        completedContents,
+        completedGames,
+        placement,
+    ]);
     // Materials marked done plus games cleared, across the whole course.
     const courseItemProgress = useMemo(() => {
         let total = 0;
@@ -640,6 +800,7 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
 
     const handleSelectContent = useCallback(
         (session: Session, content: ContentItem) => {
+            if (lockedLessons.has(session.id)) return;
             setShowAnnouncements(false);
             setShowLeaderboard(false);
             setActiveSession(session);
@@ -649,10 +810,11 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             setMobilePanel('content');
             markViewed(content.id);
         },
-        [markViewed],
+        [markViewed, lockedLessons],
     );
     const handleSelectAssessment = useCallback(
         (session: Session, assessment: Assessment) => {
+            if (lockedLessons.has(session.id)) return;
             setShowAnnouncements(false);
             setShowLeaderboard(false);
             setActiveSession(session);
@@ -662,19 +824,64 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             setMobilePanel('content');
             markViewed(assessment.id);
         },
-        [markViewed],
+        [markViewed, lockedLessons],
     );
-    const handleSelectGame = useCallback((session: Session, game: Game) => {
+    const handleSelectGame = useCallback(
+        (session: Session, game: Game) => {
+            if (lockedLessons.has(session.id)) return;
+            setShowAnnouncements(false);
+            setShowLeaderboard(false);
+            setActiveSession(session);
+            setActiveGame(game);
+            setActiveContent(null);
+            setActiveAssessment(null);
+            setMobilePanel('content');
+        },
+        [lockedLessons],
+    );
+    const activeGateKind: 'pretest' | 'posttest' | null =
+        activeAssessment && activeAssessment.id === gates.pretest?.id
+            ? 'pretest'
+            : activeAssessment && activeAssessment.id === gates.posttest?.id
+              ? 'posttest'
+              : null;
+    const handleSelectGate = (kind: 'pretest' | 'posttest') => {
+        const quiz = gates[kind];
+        if (
+            !quiz ||
+            (kind === 'posttest' && posttestStatus && !posttestStatus.open)
+        ) {
+            return;
+        }
         setShowAnnouncements(false);
         setShowLeaderboard(false);
-        setActiveSession(session);
-        setActiveGame(game);
+        setActiveSession(null);
         setActiveContent(null);
-        setActiveAssessment(null);
+        setActiveGame(null);
+        setActiveAssessment(quiz);
         setMobilePanel('content');
-    }, []);
+    };
+    const saveGate = (kind: 'pretest' | 'posttest', quiz: Quiz) => {
+        setGates((g) => ({ ...g, [kind]: quiz }));
+        setActiveAssessment(quiz);
+        if (!quiz.dbId || !courseId) return;
+        capi('PUT', `/curriculum/${courseId}/quizzes/${quiz.dbId}`, {
+            title: quiz.title,
+            description: quiz.description,
+            questions: quiz.questions.map((q) => ({
+                question: q.question,
+                options: q.options,
+                correctIndex: q.correctIndex,
+            })),
+        })
+            .then(() => toast('Test saved', 'success'))
+            .catch((e: Error) =>
+                toast(`Test not saved: ${e.message}`, 'error'),
+            );
+    };
     const handleSelectSession = useCallback(
         (session: Session) => {
+            if (lockedLessons.has(session.id)) return;
             setShowAnnouncements(false);
             setShowLeaderboard(false);
             setActiveSession(session);
@@ -699,7 +906,7 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             }
             setMobilePanel('content');
         },
-        [effectiveEditMode, markViewed],
+        [effectiveEditMode, markViewed, lockedLessons],
     );
 
     // ── Linear lesson navigation (prev / next across the whole curriculum) ──────
@@ -711,6 +918,56 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
         assessment?: Assessment;
         game?: Game;
         title: string;
+    };
+    const hasStarted =
+        completedContents.size > 0 ||
+        completedGames.size > 0 ||
+        !!placement?.taken;
+    /**
+     * "Get Started" on the overview: the Pre-Test first, then the first reading
+     * or game the student has not finished, then the Post-Test once it opens.
+     */
+    const handleGetStarted = () => {
+        if (gates.pretest && placement && !placement.taken) {
+            handleSelectGate('pretest');
+            return;
+        }
+        const lessons = lessonsInOrder(course.modules).filter(
+            (l) => !lockedLessons.has(l.id),
+        );
+        for (const lesson of lessons) {
+            const reading = lesson.contents.find(
+                (c) => !(c.dbId != null && completedContents.has(c.dbId)),
+            );
+            if (reading) {
+                handleSelectContent(lesson, reading);
+                return;
+            }
+            const game = (lesson.games ?? []).find(
+                (g) => !(g.dbId != null && completedGames.has(g.dbId)),
+            );
+            if (game) {
+                handleSelectGame(lesson, game);
+                return;
+            }
+        }
+        if (posttestStatus?.open) {
+            handleSelectGate('posttest');
+            return;
+        }
+        if (lessons[0]) {
+            handleSelectSession(lessons[0]);
+        }
+    };
+    /** From the overview: open the panel on the module's first lesson the student can open. */
+    const handleOpenModule = (mod: CourseModule) => {
+        const lesson = lessonsInOrder([mod]).find(
+            (l) => !lockedLessons.has(l.id),
+        );
+        if (!lesson) {
+            return;
+        }
+        handleSelectSession(lesson);
     };
     const navLessons = useMemo<NavLesson[]>(() => {
         const out: NavLesson[] = [];
@@ -770,9 +1027,14 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
         : -1;
     const prevNav =
         currentNavIndex > 0 ? navLessons[currentNavIndex - 1] : null;
-    const nextNav =
+    const followingNav =
         currentNavIndex >= 0 && currentNavIndex < navLessons.length - 1
             ? navLessons[currentNavIndex + 1]
+            : null;
+    // "Next" stops at a lesson the student's pre-test level has not opened.
+    const nextNav =
+        followingNav && !lockedLessons.has(followingNav.session.id)
+            ? followingNav
             : null;
 
     // ── Universal session helpers ──────────────────────────────────────────────
@@ -826,6 +1088,16 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                 console.error,
             );
     };
+    const moveModule = (fromIndex: number, toIndex: number) => {
+        const modules = arrayMove(course.modules, fromIndex, toIndex);
+        setCourse((c) => ({ ...c, modules }));
+        if (courseId)
+            capi('PUT', `/curriculum/${courseId}/module-order`, {
+                modules: modules.filter((m) => m.dbId).map((m) => m.dbId),
+            }).catch(() =>
+                toast('Could not save the new module order.', 'error'),
+            );
+    };
     const renameModule = (mid: string, title: string) => {
         const mod = course.modules.find((m) => m.id === mid);
         setCourse((c) => ({
@@ -837,16 +1109,34 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                 title,
             }).catch(console.error);
     };
+    const setModuleDifficulty = (
+        moduleId: string,
+        difficulty: GameDifficulty | null,
+    ) => {
+        const mod = course.modules.find((m) => m.id === moduleId);
+        setCourse((c) => ({
+            ...c,
+            modules: c.modules.map((m) =>
+                m.id === moduleId ? { ...m, difficulty } : m,
+            ),
+        }));
+        if (mod?.dbId && courseId)
+            capi('PUT', `/curriculum/${courseId}/modules/${mod.dbId}`, {
+                difficulty,
+            }).catch(console.error);
+    };
     const addModule = async () => {
         if (!newModuleTitle.trim() || !courseId) return;
         const title = newModuleTitle.trim();
+        const difficulty = newModuleDifficulty;
         setNewModuleTitle('');
+        setNewModuleDifficulty(null);
         setAddingModule(false);
         try {
             const created = await capi<CourseModule>(
                 'POST',
                 `/curriculum/${courseId}/modules`,
-                { title },
+                { title, difficulty },
             );
             setCourse((c) => ({
                 ...c,
@@ -854,23 +1144,6 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             }));
         } catch (e) {
             console.error(e);
-        }
-    };
-
-    const togglePrerequisite = (moduleId: string, val: boolean) => {
-        const mod = course.modules.find((m) => m.id === moduleId);
-        setCourse((c) => ({
-            ...c,
-            modules: c.modules.map((m) =>
-                m.id === moduleId ? { ...m, prerequisite: val } : m,
-            ),
-        }));
-        if (mod?.dbId && courseId) {
-            capi(
-                'PATCH',
-                `/curriculum/${courseId}/modules/${mod.dbId}/prerequisite`,
-                { prerequisite: val },
-            ).catch(console.error);
         }
     };
 
@@ -1522,6 +1795,7 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
         gameType: g.gameType,
         points: g.points,
         lives: g.lives,
+        difficulty: g.difficulty ?? null,
         items: g.items,
     });
     const addGame = async (sessionId: string, game: Game) => {
@@ -1809,6 +2083,25 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                         {railOnly && (
                             <CourseRail
                                 modules={course.modules}
+                                activeModuleId={
+                                    activeSession
+                                        ? (course.modules.find((mod) =>
+                                              lessonsInOrder([mod]).some(
+                                                  (lesson) =>
+                                                      lesson.id ===
+                                                      activeSession.id,
+                                              ),
+                                          )?.id ?? null)
+                                        : null
+                                }
+                                gates={gates}
+                                activeGate={activeGateKind}
+                                posttestLocked={
+                                    isStudent &&
+                                    !!posttestStatus &&
+                                    !posttestStatus.open
+                                }
+                                onSelectGate={handleSelectGate}
                                 showLeaderboard={!!courseId}
                                 leaderboardActive={showLeaderboard}
                                 announcementsActive={showAnnouncements}
@@ -1902,112 +2195,142 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                 </div>
                             </div>
                             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 pb-6 land:px-2 land:pt-2 land:pb-3">
-                                {course.modules.map((mod, idx) => {
-                                    return (
-                                        <SidebarModule
-                                            key={mod.id}
-                                            mod={mod}
-                                            editMode={effectiveEditMode}
-                                            defaultOpen={idx === 0}
-                                            moduleIndex={idx}
-                                            viewedIds={viewedIds}
-                                            completedContents={
-                                                completedContents
-                                            }
-                                            completedGames={completedGames}
-                                            activeSessionId={
-                                                activeSession?.id ?? null
-                                            }
-                                            activeContentId={
-                                                activeContent?.id ?? null
-                                            }
-                                            activeGameId={
-                                                activeGame?.id ?? null
-                                            }
-                                            activeAssessmentId={
-                                                activeAssessment?.id ?? null
-                                            }
-                                            onSelectContent={
-                                                handleSelectContent
-                                            }
-                                            onSelectGame={handleSelectGame}
-                                            onSelectAssessment={
-                                                handleSelectAssessment
-                                            }
-                                            onSelectSession={
-                                                handleSelectSession
-                                            }
-                                            onDelete={() =>
-                                                deleteModule(mod.id)
-                                            }
-                                            onRename={(t) =>
-                                                renameModule(mod.id, t)
-                                            }
-                                            onTogglePrerequisite={(val) =>
-                                                togglePrerequisite(mod.id, val)
-                                            }
-                                            isStudent={isStudent}
-                                            onAddItem={(type, title) =>
-                                                addItem(mod.id, type, title)
-                                            }
-                                            onDeleteItem={(itemId) =>
-                                                deleteItem(mod.id, itemId)
-                                            }
-                                            onRenameItem={(itemId, title) =>
-                                                renameItem(
-                                                    mod.id,
-                                                    itemId,
-                                                    title,
-                                                )
-                                            }
-                                            onReorderItems={(newItems) =>
-                                                reorderItems(mod.id, newItems)
-                                            }
-                                            onAddSessionToGroup={(
-                                                groupId,
-                                                title,
-                                            ) =>
-                                                addSessionToGroup(
-                                                    mod.id,
+                                {gates.pretest && (
+                                    <CourseGateCard
+                                        kind="pretest"
+                                        quiz={gates.pretest}
+                                        active={activeGateKind === 'pretest'}
+                                        isStudent={isStudent}
+                                        placement={placement}
+                                        onSelect={() =>
+                                            handleSelectGate('pretest')
+                                        }
+                                    />
+                                )}
+                                <SortableModuleList
+                                    moduleIds={course.modules.map((m) => m.id)}
+                                    onReorder={moveModule}
+                                >
+                                    {course.modules.map((mod, idx) => {
+                                        return (
+                                            <SidebarModule
+                                                key={mod.id}
+                                                mod={mod}
+                                                editMode={effectiveEditMode}
+                                                defaultOpen={idx === 0}
+                                                moduleIndex={idx}
+                                                viewedIds={viewedIds}
+                                                completedContents={
+                                                    completedContents
+                                                }
+                                                completedGames={completedGames}
+                                                activeSessionId={
+                                                    activeSession?.id ?? null
+                                                }
+                                                activeContentId={
+                                                    activeContent?.id ?? null
+                                                }
+                                                activeGameId={
+                                                    activeGame?.id ?? null
+                                                }
+                                                activeAssessmentId={
+                                                    activeAssessment?.id ?? null
+                                                }
+                                                onSelectContent={
+                                                    handleSelectContent
+                                                }
+                                                onSelectGame={handleSelectGame}
+                                                onSelectAssessment={
+                                                    handleSelectAssessment
+                                                }
+                                                onSelectSession={
+                                                    handleSelectSession
+                                                }
+                                                onDelete={() =>
+                                                    deleteModule(mod.id)
+                                                }
+                                                onRename={(t) =>
+                                                    renameModule(mod.id, t)
+                                                }
+                                                onChangeDifficulty={(d) =>
+                                                    setModuleDifficulty(
+                                                        mod.id,
+                                                        d,
+                                                    )
+                                                }
+                                                lockedLessons={lockedLessons}
+                                                lockNote={
+                                                    closedModules.has(mod.id)
+                                                        ? placement?.taken
+                                                            ? `For ${PLACEMENT_LEVEL[mod.difficulty!]} level`
+                                                            : 'Take the Pre-Test to unlock'
+                                                        : undefined
+                                                }
+                                                onAddItem={(type, title) =>
+                                                    addItem(mod.id, type, title)
+                                                }
+                                                onDeleteItem={(itemId) =>
+                                                    deleteItem(mod.id, itemId)
+                                                }
+                                                onRenameItem={(itemId, title) =>
+                                                    renameItem(
+                                                        mod.id,
+                                                        itemId,
+                                                        title,
+                                                    )
+                                                }
+                                                onReorderItems={(newItems) =>
+                                                    reorderItems(
+                                                        mod.id,
+                                                        newItems,
+                                                    )
+                                                }
+                                                onAddSessionToGroup={(
                                                     groupId,
                                                     title,
-                                                )
-                                            }
-                                            onDeleteSessionInGroup={(
-                                                groupId,
-                                                sessionId,
-                                            ) =>
-                                                deleteSessionInGroup(
-                                                    mod.id,
+                                                ) =>
+                                                    addSessionToGroup(
+                                                        mod.id,
+                                                        groupId,
+                                                        title,
+                                                    )
+                                                }
+                                                onDeleteSessionInGroup={(
                                                     groupId,
                                                     sessionId,
-                                                )
-                                            }
-                                            onRenameSessionInGroup={(
-                                                groupId,
-                                                sessionId,
-                                                title,
-                                            ) =>
-                                                renameSessionInGroup(
-                                                    mod.id,
+                                                ) =>
+                                                    deleteSessionInGroup(
+                                                        mod.id,
+                                                        groupId,
+                                                        sessionId,
+                                                    )
+                                                }
+                                                onRenameSessionInGroup={(
                                                     groupId,
                                                     sessionId,
                                                     title,
-                                                )
-                                            }
-                                            onReorderGroupSessions={(
-                                                groupId,
-                                                newSessions,
-                                            ) =>
-                                                reorderGroupSessions(
-                                                    mod.id,
+                                                ) =>
+                                                    renameSessionInGroup(
+                                                        mod.id,
+                                                        groupId,
+                                                        sessionId,
+                                                        title,
+                                                    )
+                                                }
+                                                onReorderGroupSessions={(
                                                     groupId,
                                                     newSessions,
-                                                )
-                                            }
-                                        />
-                                    );
-                                })}
+                                                ) =>
+                                                    reorderGroupSessions(
+                                                        mod.id,
+                                                        groupId,
+                                                        newSessions,
+                                                    )
+                                                }
+                                            />
+                                        );
+                                    })}
+                                </SortableModuleList>
 
                                 {effectiveEditMode && (
                                     <div className="pt-1">
@@ -2017,7 +2340,7 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                                     e.preventDefault();
                                                     addModule();
                                                 }}
-                                                className="flex items-center gap-1.5"
+                                                className="space-y-2 rounded-xl border bg-card p-2"
                                             >
                                                 <Input
                                                     placeholder="New module title…"
@@ -2027,31 +2350,57 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                                             e.target.value,
                                                         )
                                                     }
-                                                    className="h-8 flex-1 text-sm"
+                                                    className="h-8 text-sm"
                                                     autoFocus
                                                 />
-                                                <Button
-                                                    type="submit"
-                                                    size="sm"
-                                                    className="h-8 bg-primary text-white hover:bg-primary/90"
-                                                    disabled={
-                                                        !newModuleTitle.trim()
-                                                    }
-                                                >
-                                                    Add
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="h-8 px-2"
-                                                    onClick={() => {
-                                                        setAddingModule(false);
-                                                        setNewModuleTitle('');
-                                                    }}
-                                                >
-                                                    ✕
-                                                </Button>
+                                                <div className="space-y-1">
+                                                    <p
+                                                        id="new-module-difficulty"
+                                                        className="text-[11px] font-semibold text-muted-foreground"
+                                                    >
+                                                        Difficulty
+                                                    </p>
+                                                    <DifficultyPicker
+                                                        value={
+                                                            newModuleDifficulty
+                                                        }
+                                                        onChange={
+                                                            setNewModuleDifficulty
+                                                        }
+                                                        labelledBy="new-module-difficulty"
+                                                    />
+                                                </div>
+                                                <div className="flex justify-end gap-1.5">
+                                                    <Button
+                                                        type="submit"
+                                                        size="sm"
+                                                        className="h-8 bg-primary text-white hover:bg-primary/90"
+                                                        disabled={
+                                                            !newModuleTitle.trim()
+                                                        }
+                                                    >
+                                                        Add
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="sm"
+                                                        className="h-8 px-2"
+                                                        onClick={() => {
+                                                            setAddingModule(
+                                                                false,
+                                                            );
+                                                            setNewModuleTitle(
+                                                                '',
+                                                            );
+                                                            setNewModuleDifficulty(
+                                                                null,
+                                                            );
+                                                        }}
+                                                    >
+                                                        Cancel
+                                                    </Button>
+                                                </div>
                                             </form>
                                         ) : (
                                             <button
@@ -2065,6 +2414,19 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                             </button>
                                         )}
                                     </div>
+                                )}
+
+                                {gates.posttest && (
+                                    <CourseGateCard
+                                        kind="posttest"
+                                        quiz={gates.posttest}
+                                        active={activeGateKind === 'posttest'}
+                                        isStudent={isStudent}
+                                        posttest={posttestStatus}
+                                        onSelect={() =>
+                                            handleSelectGate('posttest')
+                                        }
+                                    />
                                 )}
 
                                 {course.modules.length === 0 && (
@@ -2133,6 +2495,20 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                 <ContentPanelEditor
                                     key={liveActiveSession.id}
                                     session={liveActiveSession}
+                                    module={course.modules.find((m) =>
+                                        m.items.some(
+                                            (item) =>
+                                                item.id ===
+                                                    liveActiveSession.id ||
+                                                (item.itemType ===
+                                                    'lesson-group' &&
+                                                    item.sessions.some(
+                                                        (s) =>
+                                                            s.id ===
+                                                            liveActiveSession.id,
+                                                    )),
+                                        ),
+                                    )}
                                     courseId={courseId}
                                     onAddContent={(c) =>
                                         addContent(liveActiveSession.id, c)
@@ -2178,6 +2554,42 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                     }
                                 />
                             </Suspense>
+                        ) : effectiveEditMode &&
+                          activeGateKind &&
+                          activeAssessment?.kind === 'quiz' ? (
+                            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 sm:p-6">
+                                <div className="mx-auto w-full max-w-3xl space-y-4">
+                                    <div>
+                                        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                                            {activeGateKind === 'pretest'
+                                                ? 'Before the course'
+                                                : 'After the course'}
+                                        </p>
+                                        <h2 className="text-lg font-bold text-foreground">
+                                            Edit the{' '}
+                                            {activeGateKind === 'pretest'
+                                                ? 'Pre-Test'
+                                                : 'Post-Test'}
+                                        </h2>
+                                    </div>
+                                    <Suspense
+                                        fallback={
+                                            <div className="h-64 animate-pulse rounded-2xl bg-muted" />
+                                        }
+                                    >
+                                        <QuizBuilder
+                                            key={activeAssessment.id}
+                                            initial={activeAssessment}
+                                            onSave={(quiz) =>
+                                                saveGate(activeGateKind, quiz)
+                                            }
+                                            onCancel={() =>
+                                                setActiveAssessment(null)
+                                            }
+                                        />
+                                    </Suspense>
+                                </div>
+                            </div>
                         ) : effectiveEditMode ? (
                             <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
                                 <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
@@ -2201,7 +2613,9 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                     <span className="truncate">
                                         {activeSession
                                             ? lessonLabel(activeSession.title)
-                                            : null}
+                                            : activeGateKind
+                                              ? 'Course test'
+                                              : null}
                                     </span>
                                     <ChevronRight className="h-3 w-3 shrink-0" />
                                     <span
@@ -2211,20 +2625,18 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                     </span>
                                 </div>
                                 {activeAssessment.kind === 'quiz' ? (
-                                    <QuizViewer
+                                    <QuizStartCard
                                         key={activeAssessment.id}
                                         quiz={activeAssessment}
-                                        courseId={isStudent ? courseId : null}
-                                        savedState={
-                                            quizResults[activeAssessment.id]
-                                        }
-                                        onSave={(s) => {
-                                            setQuizResults((prev) => ({
-                                                ...prev,
-                                                [activeAssessment.id]: s,
-                                            }));
-                                            if (s.submitted)
-                                                markViewed(activeAssessment.id);
+                                        courseId={courseId ?? null}
+                                        isStudent={isStudent}
+                                        onAttempted={() => {
+                                            markViewed(activeAssessment.id);
+                                            if (placement && !placement.taken) {
+                                                router.reload({
+                                                    only: ['courseData'],
+                                                });
+                                            }
                                         }}
                                     />
                                 ) : (
@@ -2423,136 +2835,31 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                         );
                                     })()}
 
-                                <div className="space-y-6 p-6">
-                                    {/* Course title + badges */}
-                                    <div>
-                                        <div className="mb-2 flex flex-wrap items-center gap-2">
-                                            {courseData && (
-                                                <>
-                                                    <span
-                                                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${LEVEL_COLORS[courseData.level]}`}
-                                                    >
-                                                        {courseData.level}
-                                                    </span>
-                                                    <span
-                                                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_COLORS[courseData.status]}`}
-                                                    >
-                                                        {courseData.status}
-                                                    </span>
-                                                    <span className="font-mono text-xs text-muted-foreground">
-                                                        {courseData.course_code}
-                                                    </span>
-                                                </>
-                                            )}
-                                        </div>
-                                        <h2 className="text-xl font-bold text-foreground">
-                                            {course.courseTitle}
-                                        </h2>
-                                    </div>
-
-                                    {/* Description */}
-                                    {course.description && (
-                                        <div className="rounded-2xl bg-muted/50 p-4">
-                                            <div className="mb-2 flex items-center gap-2">
-                                                <Info className="h-4 w-4 shrink-0 text-primary/60" />
-                                                <h3 className="text-sm font-semibold text-foreground/85">
-                                                    About this Course
-                                                </h3>
-                                            </div>
-                                            <p className="text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
-                                                {course.description}
-                                            </p>
-                                        </div>
-                                    )}
-
-                                    {/* Instructor */}
-                                    {courseData?.instructor && (
-                                        <div className="rounded-2xl bg-muted/50 p-4">
-                                            <div className="mb-3 flex items-center gap-2">
-                                                <GraduationCap className="h-4 w-4 shrink-0 text-primary/60" />
-                                                <h3 className="text-sm font-semibold text-foreground/85">
-                                                    Instructor
-                                                </h3>
-                                            </div>
-                                            <div className="flex items-center gap-3">
-                                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 dark:bg-violet-900/30">
-                                                    <User className="h-5 w-5 text-primary dark:text-violet-300" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm font-semibold text-foreground">
-                                                        {
-                                                            courseData
-                                                                .instructor.name
-                                                        }
-                                                    </p>
-                                                    <p className="text-xs text-muted-foreground">
-                                                        Course Instructor
-                                                    </p>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {/* Curriculum summary */}
-                                    <div className="rounded-2xl bg-muted/50 p-4">
-                                        <div className="mb-3 flex items-center gap-2">
-                                            <Layers className="h-4 w-4 shrink-0 text-primary/60" />
-                                            <h3 className="text-sm font-semibold text-foreground/85">
-                                                Course Curriculum
-                                            </h3>
-                                        </div>
-                                        {course.modules.length === 0 ? (
-                                            <p className="text-sm text-muted-foreground">
-                                                No modules added yet.
-                                            </p>
-                                        ) : (
-                                            <div className="space-y-1.5">
-                                                {course.modules.map(
-                                                    (mod, i) => {
-                                                        const count =
-                                                            mod.items.reduce(
-                                                                (a, item) =>
-                                                                    a +
-                                                                    (item.itemType ===
-                                                                    'session'
-                                                                        ? 1
-                                                                        : item
-                                                                              .sessions
-                                                                              .length),
-                                                                0,
-                                                            );
-                                                        return (
-                                                            <div
-                                                                key={mod.id}
-                                                                className="flex items-center gap-2 text-sm text-muted-foreground"
-                                                            >
-                                                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary dark:bg-violet-900/30 dark:text-violet-300">
-                                                                    {i + 1}
-                                                                </span>
-                                                                <span className="flex-1 truncate">
-                                                                    {mod.title}
-                                                                </span>
-                                                                <span className="shrink-0 text-xs text-muted-foreground">
-                                                                    {count}{' '}
-                                                                    lesson
-                                                                    {count !== 1
-                                                                        ? 's'
-                                                                        : ''}
-                                                                </span>
-                                                            </div>
-                                                        );
-                                                    },
-                                                )}
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* Mobile browse prompt */}
+                                <CourseOverview
+                                    title={course.courseTitle}
+                                    description={course.description}
+                                    courseData={courseData}
+                                    world={courseWorld}
+                                    modules={course.modules}
+                                    gates={gates}
+                                    isStudent={isStudent}
+                                    placement={placement}
+                                    posttest={posttestStatus}
+                                    closedModules={closedModules}
+                                    completedContents={completedContents}
+                                    completedGames={completedGames}
+                                    progress={courseItemProgress}
+                                    hasStarted={hasStarted}
+                                    onGetStarted={handleGetStarted}
+                                    onOpenModule={handleOpenModule}
+                                    onOpenGate={handleSelectGate}
+                                />
+                                <div className="px-4 pb-6 sm:px-6 md:hidden">
                                     <button
                                         onClick={() =>
                                             setMobilePanel('curriculum')
                                         }
-                                        className="inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition md:hidden"
+                                        className="inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-white transition"
                                         style={{ background: PORTAL_GRADIENT }}
                                     >
                                         <LayoutList className="h-4 w-4" />

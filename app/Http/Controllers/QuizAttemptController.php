@@ -6,6 +6,7 @@ use App\Http\Requests\StoreQuizAttemptRequest;
 use App\Models\Enrollment;
 use App\Models\Quiz;
 use App\Models\QuizAttempt;
+use App\Support\CourseGates;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,7 @@ class QuizAttemptController extends Controller
     public function store(StoreQuizAttemptRequest $request, int $courseId, int $quizId): JsonResponse
     {
         $quiz = $this->quizFor($request, $courseId, $quizId);
+        abort_unless(CourseGates::allows($request->user(), $quiz), 403, 'The Post-Test opens once you finish the course.');
         $questions = $quiz->questions()->with('options')->get();
         $answers = $request->validated('answers');
         $userId = $request->user()->id;

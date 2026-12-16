@@ -2,10 +2,14 @@
 
 namespace Database\Seeders;
 
+use App\Enums\QuizRole;
+
 /**
  * The Earthquakes course (Grade 11 General Science, Weeks 6-7), written from the
- * DulaTuon "Module Content" and "Sequence of the Content" documents. Six missions,
- * each with flipbook lessons, a self-check quiz and its 3D lab on the last lesson.
+ * DulaTuon "Module Content" and "Sequence of the Content" documents: six missions
+ * of flipbook lessons and self-check quizzes, then three game modules (Easy,
+ * Moderate, Hard), with a Pre-Test and a Post-Test as gates around them. The
+ * Pre-Test score opens the game modules at the student's level and below.
  */
 class EarthquakeCourseBlueprint
 {
@@ -20,18 +24,26 @@ class EarthquakeCourseBlueprint
             'code' => 'DLT-101',
             'title' => 'Earthquakes',
             'short' => 'Grade 11 General Science: how earthquakes begin, how their energy travels, why they happen in the Philippines, what they do to the land, and how to stay safe.',
-            'description' => 'DulaTuon Interactive Learning Module, Grade 11 General Science, Third Term, Weeks 6–7: Understanding Earthquakes. Complete six missions (Fault Lab, Shake Town, Wave Tank, Quake Tracker, Ground Test and Quake Ready) to describe earthquakes as geological hazards, including their causes, characteristics and effects, and to explain appropriate disaster preparedness and safety measures. Each mission pairs flipbook lessons with a self-check quiz and a 3D lab.',
+            'description' => 'DulaTuon Interactive Learning Module, Grade 11 General Science, Third Term, Weeks 6–7: Understanding Earthquakes. Complete six missions (Fault Lab, Shake Town, Wave Tank, Quake Tracker, Ground Test and Quake Ready) to describe earthquakes as geological hazards, including their causes, characteristics and effects, and to explain appropriate disaster preparedness and safety measures. Each mission pairs flipbook lessons with a self-check quiz. Your Pre-Test score opens the 3D labs at your level.',
             'level' => 'Beginner',
             'modules' => self::modules(),
-            'games' => [
-                ['Build an Earthquake', 'fault_lab', 2],
-                ['Energy Release Activity', 'shake_town', 3],
-                ['Seismic Wave Lab', 'wave_tank', 5],
-                ['Philippine Quake Explorer', 'quake_tracker', 8],
-                ['Earthquake Evidence Investigation', 'ground_test', 10],
-                ['Earthquake Response Simulator', 'quake_ready', 11],
+            'games' => [],
+            'game_modules' => [
+                ['title' => 'Easy Games', 'difficulty' => 'easy', 'games' => [
+                    ['Philippine Quake Explorer', 'quake_tracker'],
+                    ['Earthquake Response Simulator', 'quake_ready'],
+                ]],
+                ['title' => 'Moderate Games', 'difficulty' => 'moderate', 'games' => [
+                    ['Build an Earthquake', 'fault_lab'],
+                    ['Energy Release Activity', 'shake_town'],
+                ]],
+                ['title' => 'Hard Games', 'difficulty' => 'hard', 'games' => [
+                    ['Seismic Wave Lab', 'wave_tank'],
+                    ['Earthquake Evidence Investigation', 'ground_test'],
+                ]],
             ],
             'quizzes' => self::quizzes(),
+            'tests' => self::tests(),
             'assignment' => ['Family Earthquake Plan', 'Make a one-page earthquake plan for your home: the safe places where you can Drop, Cover, and Hold On in each room, your evacuation route, your emergency supplies, and where your family meets after the shaking. Remember: Preparedness begins before the ground starts shaking.'],
             'activity' => ['Safe Spots Map', 'Walk through your classroom and mark the safest places to Drop, Cover, and Hold On, and the routes to your designated evacuation area.'],
         ];
@@ -155,6 +167,33 @@ class EarthquakeCourseBlueprint
                     self::page('After an Earthquake: Stay Alert', '<p>When the shaking stops, carefully assess your surroundings. Check yourself and others for injuries and move away from damaged buildings or other unsafe areas when it is safe to do so.</p><p>Be prepared for aftershocks. As discussed earlier, aftershocks are smaller earthquakes that may occur following the mainshock. Although usually smaller than the mainshock, they can cause additional damage, especially to structures that have already been weakened.</p>', ''),
                     self::page('Hazards and Official Information', '<p>Watch for hazards such as broken glass, fallen objects, damaged electrical lines, fires, unstable slopes, and damaged structures.</p><p>Follow information and instructions from PHIVOLCS, local government units, school authorities, and other official disaster-management agencies. Avoid spreading unverified information through social media.</p><p>Do not immediately enter a visibly damaged building until appropriate authorities determine that it is safe.</p>', 'Ready? Try the Earthquake Response Simulator.'),
                 ]],
+            ],
+        ];
+    }
+
+    /**
+     * The Earthquake Conceptual Understanding Test, given before Mission 1 and again after Mission 6.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private static function tests(): array
+    {
+        $about = 'Earthquake Conceptual Understanding Test (ECUT): 30 items on earthquake mechanisms, seismic waves, the Philippine tectonic setting, earthquake measurement and interpretation, and earthquake effects and hazards. Modified from the Geoscience Concept Inventory (Libarkin and Anderson, 2005).';
+
+        return [
+            [
+                'title' => 'Pre-Test: Earthquake Conceptual Understanding Test',
+                'role' => QuizRole::Pretest,
+                'description' => 'Answer before you begin Mission 1. It is fine not to know every answer yet. Your score opens the games at your level and below: 0–10 correct opens the Easy games, 11–20 the Easy and Moderate games, and 21–30 all of them. '.$about,
+                'time_limit' => 60,
+                'questions' => EarthquakeUnderstandingTest::preTest(),
+            ],
+            [
+                'title' => 'Post-Test: Earthquake Conceptual Understanding Test',
+                'role' => QuizRole::Posttest,
+                'description' => 'Answer after you finish the missions and your games. '.$about,
+                'time_limit' => 60,
+                'questions' => EarthquakeUnderstandingTest::postTest(),
             ],
         ];
     }

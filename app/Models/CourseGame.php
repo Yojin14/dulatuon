@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GameDifficulty;
 use App\Support\SimulationGames;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -16,6 +17,7 @@ class CourseGame extends Model
         'game_type',
         'points',
         'lives',
+        'difficulty',
         'config',
         'sort_order',
     ];
@@ -26,6 +28,7 @@ class CourseGame extends Model
             'config' => 'array',
             'points' => 'integer',
             'lives' => 'integer',
+            'difficulty' => GameDifficulty::class,
             'sort_order' => 'integer',
         ];
     }

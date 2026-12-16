@@ -87,7 +87,6 @@ export interface CourseModule {
     id: string;
     dbId?: number;
     title: string;
-    prerequisite?: boolean;
     items: ModuleItem[];
 }
 

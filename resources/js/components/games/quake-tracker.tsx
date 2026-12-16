@@ -110,8 +110,8 @@ export default function QuakeTracker({ items, onFinish }: QuakeTrackerProps) {
             scene.current?.setCandidates(null);
             scene.current?.showPinLabels(true);
         }
-        // Fault names stay off during the closing questions, which are about the earthquakes.
-        scene.current?.showLabels(next.type !== 'question' && next.type !== 'summary');
+        // Fault names are only shown while studying the map; in a case the student names the source from memory.
+        scene.current?.showLabels(next.type === 'layers' || next.type === 'aftershocks');
         setStepIndex(index);
     };
 
@@ -174,7 +174,7 @@ export default function QuakeTracker({ items, onFinish }: QuakeTrackerProps) {
 
                 return (
                     <div className="flex flex-col gap-4">
-                        <StepHeading eyebrow={`Case ${step.index + 1} of ${CASES.length}`} title={`${quake.name} earthquake`} text="The yellow ring is the epicenter. The three labelled lines are the possible sources." />
+                        <StepHeading eyebrow={`Case ${step.index + 1} of ${CASES.length}`} title={`${quake.name} earthquake`} text="The yellow ring is the epicenter. One of the three lines caused it. Which one is it?" />
                         <ul className="flex flex-col gap-1.5 rounded-xl bg-violet-50 p-3 text-sm text-violet-900 dark:bg-violet-950/40 dark:text-violet-100">
                             {evidence.facts.map((fact) => (
                                 <li key={fact}>• {fact}</li>

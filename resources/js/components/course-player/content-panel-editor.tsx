@@ -15,6 +15,7 @@ import {
 import {
     type Assessment,
     type ContentItem,
+    type CourseModule,
     type Game,
     type Meeting,
     type Session,
@@ -52,6 +53,8 @@ import { useState } from 'react';
 export interface ContentPanelEditorProps {
     session: Session;
     courseId?: string;
+    /** The module the session sits in, so new games can be checked against its difficulty. */
+    module?: Pick<CourseModule, 'title' | 'difficulty'> | null;
     onAddContent: (c: ContentItem) => void;
     onUpdateContent: (c: ContentItem) => void;
     onDeleteContent: (id: string) => void;
@@ -68,6 +71,7 @@ export interface ContentPanelEditorProps {
 export function ContentPanelEditor({
     session,
     courseId,
+    module = null,
     onAddContent,
     onUpdateContent,
     onDeleteContent,
@@ -255,6 +259,8 @@ export function ContentPanelEditor({
                 <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-4 dark:border-violet-900/50 dark:bg-violet-950/20">
                     <GameBuilder
                         initial={editingGame ?? undefined}
+                        moduleDifficulty={module?.difficulty ?? null}
+                        moduleTitle={module?.title}
                         onSave={(g) => {
                             if (mode === 'edit-game') {
                                 onUpdateGame(g);

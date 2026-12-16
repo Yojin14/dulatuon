@@ -30,6 +30,8 @@ export interface Quiz {
     kind: 'quiz';
     title: string;
     description: string;
+    /** Minutes, when the quiz has a time limit. */
+    timeLimit?: number | null;
     questions: QuizQuestion[];
 }
 
@@ -102,8 +104,11 @@ export interface Game {
     gameType: GameType;
     points: number;
     lives: number;
+    difficulty?: GameDifficulty | null;
     items: GameItem[];
 }
+
+export type GameDifficulty = 'easy' | 'moderate' | 'hard';
 
 export interface Session {
     id: string;
@@ -130,7 +135,8 @@ export interface CourseModule {
     id: string;
     dbId?: number;
     title: string;
-    prerequisite?: boolean;
+    /** The level this module's games are expected to match. */
+    difficulty?: GameDifficulty | null;
     items: ModuleItem[];
 }
 
@@ -140,6 +146,19 @@ export interface Course {
     courseTitle: string;
     description: string;
     modules: CourseModule[];
+}
+
+/** The course's pre-test and post-test, which sit outside the modules. */
+export interface CourseGates {
+    pretest: Quiz | null;
+    posttest: Quiz | null;
+}
+
+export interface Placement {
+    taken: boolean;
+    /** First pre-test attempt, as a percentage. */
+    score: number | null;
+    level: GameDifficulty | null;
 }
 
 export interface CourseData {
@@ -152,5 +171,7 @@ export interface CourseData {
     thumbnail: string | null;
     thumbnail_focus: string;
     intro_video: string | null;
+    /** The student's pre-test placement; null when the course has no pre-test or for staff. */
+    placement?: Placement | null;
     instructor: { id: number; name: string } | null;
 }

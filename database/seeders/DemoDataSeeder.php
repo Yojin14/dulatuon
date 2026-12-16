@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Enums\QuizRole;
 use App\Models\Assignment;
 use App\Models\ChatMessage;
 use App\Models\ChatRoom;
@@ -254,6 +255,7 @@ class DemoDataSeeder extends Seeder
             $module = CourseModule::create([
                 'course_id' => $course->id,
                 'title' => $moduleTitle,
+                'difficulty' => $blueprint['module_difficulties'][$moduleOrder] ?? null,
                 'sort_order' => $moduleOrder++,
             ]);
 
@@ -286,19 +288,28 @@ class DemoDataSeeder extends Seeder
         }
 
         foreach ($blueprint['games'] as $gameOrder => $game) {
-            [$title, $type, $lessonIndex] = $game;
-            CourseGame::create([
-                'session_id' => ($allSessions[$lessonIndex] ?? end($allSessions))->id,
-                'title' => $title,
-                'description' => SimulationGames::isSimulation($type) ? '3D lab with built-in checkpoints.' : 'Answer fast to keep your streak.',
-                'game_type' => $type,
-                'points' => 100,
-                'lives' => 3,
-                'config' => ['items' => SimulationGames::isSimulation($type)
-                    ? SimulationGames::items($type)
-                    : array_map(fn ($item) => ['prompt' => $item[0], 'answer' => $item[1], 'distractors' => $item[2]], $game[3])],
-                'sort_order' => 10 + $gameOrder,
+            $this->seedGame($allSessions[$game[2]] ?? end($allSessions), $game, 10 + $gameOrder, $game['difficulty'] ?? null);
+        }
+
+        $gameOrder = 0;
+        foreach ($blueprint['game_modules'] ?? [] as $gameModule) {
+            $module = CourseModule::create([
+                'course_id' => $course->id,
+                'title' => $gameModule['title'],
+                'difficulty' => $gameModule['difficulty'],
+                'sort_order' => $moduleOrder++,
             ]);
+
+            foreach ($gameModule['games'] as $lessonOrder => $game) {
+                $lesson = CourseSession::create([
+                    'module_id' => $module->id,
+                    'lesson_group_id' => null,
+                    'title' => $game[0],
+                    'sort_order' => $lessonOrder,
+                ]);
+                $this->seedGame($lesson, $game, 10 + $gameOrder++, $gameModule['difficulty']);
+                $allSessions[] = $lesson;
+            }
         }
 
         // A scheduled live class on the first lesson.
@@ -313,6 +324,28 @@ class DemoDataSeeder extends Seeder
         ]);
 
         return $allSessions;
+    }
+
+    /**
+     * @param  array{0: string, 1: string, 2?: int, 3?: array<int, array{0: string, 1: string, 2: array<int, string>}>}  $game  [title, type, lesson index, quiz items]
+     */
+    private function seedGame(CourseSession $lesson, array $game, int $order, ?string $difficulty): void
+    {
+        [$title, $type] = $game;
+
+        CourseGame::create([
+            'session_id' => $lesson->id,
+            'title' => $title,
+            'description' => SimulationGames::isSimulation($type) ? '3D lab with built-in checkpoints.' : 'Answer fast to keep your streak.',
+            'game_type' => $type,
+            'points' => 100,
+            'lives' => 3,
+            'difficulty' => $difficulty,
+            'config' => ['items' => SimulationGames::isSimulation($type)
+                ? SimulationGames::items($type)
+                : array_map(fn ($item) => ['prompt' => $item[0], 'answer' => $item[1], 'distractors' => $item[2]], $game[3] ?? [])],
+            'sort_order' => $order,
+        ]);
     }
 
     /**
@@ -409,27 +442,42 @@ class DemoDataSeeder extends Seeder
         foreach ($quizzes as $plan) {
             $this->seedQuiz($course, $section, $instructor, $sessions, $plan);
         }
+
+        foreach ($blueprint['tests'] ?? [] as $plan) {
+            $this->seedTest($course, $section, $instructor, $plan);
+        }
     }
 
     /**
-     * @param  array<int, CourseSession>  $sessions
-     * @param  array{title: string, session?: int, questions: array<int, array{0: string, 1: array<int, array{0: string, 1: bool}>}>}  $plan
+     * A pre-test or post-test is a course gate: it belongs to the course, not to a lesson.
+     *
+     * @param  array{title: string, role: QuizRole, description: string, time_limit: int, questions: array<int, array{0: string, 1: array<int, array{0: string, 1: bool}>}>}  $plan
+     */
+    private function seedTest(Course $course, Section $section, User $instructor, array $plan): void
+    {
+        $this->seedQuiz($course, $section, $instructor, [], $plan + ['attempts_allowed' => 1]);
+    }
+
+    /**
+     * @param  array<int, CourseSession>  $sessions  Empty for a quiz that belongs to no lesson.
+     * @param  array{title: string, session?: int, description?: string, time_limit?: int, attempts_allowed?: int, role?: QuizRole, questions: array<int, array{0: string, 1: array<int, array{0: string, 1: bool}>}>}  $plan
      */
     private function seedQuiz(Course $course, Section $section, User $instructor, array $sessions, array $plan): void
     {
         $quiz = Quiz::create([
             'title' => $plan['title'],
-            'description' => 'A quick checkpoint on what you just learned.',
+            'description' => $plan['description'] ?? 'A quick checkpoint on what you just learned.',
             'course_id' => $course->id,
             'section_id' => $section->id,
-            'session_id' => ($sessions[$plan['session'] ?? 1] ?? $sessions[0])->id,
+            'session_id' => $sessions === [] ? null : ($sessions[$plan['session'] ?? 1] ?? $sessions[0])->id,
             'teacher_id' => $instructor->id,
-            'time_limit' => 15,
+            'time_limit' => $plan['time_limit'] ?? 15,
             'number_of_questions' => count($plan['questions']),
-            'attempts_allowed' => 2,
+            'attempts_allowed' => $plan['attempts_allowed'] ?? 2,
             'points' => 10 * count($plan['questions']),
             'due_date' => now()->addDays(10),
             'status' => 'published',
+            'role' => $plan['role'] ?? QuizRole::Quiz,
         ]);
 
         foreach ($plan['questions'] as $order => [$text, $options]) {

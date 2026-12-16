@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\GameDifficulty;
 use App\Models\Assignment;
 use App\Models\Course;
 use App\Models\CourseContentItem;
@@ -17,6 +18,8 @@ use App\Support\CourseNews;
 use App\Support\SimulationGames;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class CurriculumController extends Controller
 {
@@ -84,9 +87,34 @@ class CurriculumController extends Controller
                 'id' => 'module-'.$mod->id,
                 'dbId' => $mod->id,
                 'title' => $mod->title,
+                'difficulty' => $mod->difficulty?->value,
                 'items' => $items,
             ];
         })->values()->toArray();
+    }
+
+    /**
+     * A quiz as the course player reads it, answer key included; strip it for students.
+     *
+     * @return array<string, mixed>
+     */
+    public static function formatQuiz(Quiz $q): array
+    {
+        return [
+            'id' => 'quiz-'.$q->id,
+            'dbId' => $q->id,
+            'kind' => 'quiz',
+            'title' => $q->title,
+            'description' => $q->description ?? '',
+            'timeLimit' => $q->time_limit,
+            'questions' => $q->questions->map(fn ($qq) => [
+                'id' => 'question-'.$qq->id,
+                'dbId' => $qq->id,
+                'question' => $qq->question_text,
+                'options' => $qq->options->pluck('option_text')->toArray(),
+                'correctIndex' => $qq->options->search(fn ($o) => $o->is_correct) ?: 0,
+            ])->values()->toArray(),
+        ];
     }
 
     private static function formatSession(CourseSession $s): array
@@ -107,20 +135,7 @@ class CurriculumController extends Controller
                 'pages' => $c->pages ?? [],
             ])->values()->toArray(),
             'assessments' => array_merge(
-                $s->quizzes->map(fn ($q) => [
-                    'id' => 'quiz-'.$q->id,
-                    'dbId' => $q->id,
-                    'kind' => 'quiz',
-                    'title' => $q->title,
-                    'description' => $q->description ?? '',
-                    'questions' => $q->questions->map(fn ($qq) => [
-                        'id' => 'question-'.$qq->id,
-                        'dbId' => $qq->id,
-                        'question' => $qq->question_text,
-                        'options' => $qq->options->pluck('option_text')->toArray(),
-                        'correctIndex' => $qq->options->search(fn ($o) => $o->is_correct) ?: 0,
-                    ])->values()->toArray(),
-                ])->toArray(),
+                $s->quizzes->map(fn ($q) => self::formatQuiz($q))->toArray(),
                 $s->assignments->map(fn ($a) => [
                     'id' => 'assignment-'.$a->id,
                     'dbId' => $a->id,
@@ -158,6 +173,7 @@ class CurriculumController extends Controller
             'gameType' => $g->game_type,
             'points' => $g->points,
             'lives' => $g->lives,
+            'difficulty' => $g->difficulty?->value,
             'items' => $g->config['items'] ?? [],
         ];
     }
@@ -259,6 +275,7 @@ class CurriculumController extends Controller
             'gameType' => 'required|string|in:quiz_quest,memory_match,word_scramble,crossword,hangman,'.implode(',', SimulationGames::types()),
             'points' => 'required|integer|min:1|max:1000',
             'lives' => 'required|integer|min:0|max:50',
+            'difficulty' => ['nullable', Rule::enum(GameDifficulty::class)],
         ];
 
         if (SimulationGames::isSimulation($request->input('gameType'))) {
@@ -288,6 +305,7 @@ class CurriculumController extends Controller
             'game_type' => $data['gameType'],
             'points' => $data['points'],
             'lives' => $data['lives'],
+            'difficulty' => $data['difficulty'] ?? null,
             'config' => ['items' => $this->gameItems($data)],
             'sort_order' => (int) $session->games()->max('sort_order') + 1,
         ]);
@@ -310,6 +328,7 @@ class CurriculumController extends Controller
             'game_type' => $data['gameType'],
             'points' => $data['points'],
             'lives' => $data['lives'],
+            'difficulty' => $data['difficulty'] ?? null,
             'config' => ['items' => $this->gameItems($data)],
         ]);
 
@@ -366,6 +385,7 @@ class CurriculumController extends Controller
 
         $data = $request->validate([
             'title' => 'required|string|max:255',
+            'difficulty' => ['nullable', Rule::enum(GameDifficulty::class)],
         ]);
 
         $maxOrder = CourseModule::where('course_id', $course->id)->max('sort_order') ?? -1;
@@ -373,6 +393,7 @@ class CurriculumController extends Controller
         $mod = CourseModule::create([
             'course_id' => $course->id,
             'title' => $data['title'],
+            'difficulty' => $data['difficulty'] ?? null,
             'sort_order' => $maxOrder + 1,
         ]);
 
@@ -380,6 +401,7 @@ class CurriculumController extends Controller
             'id' => 'module-'.$mod->id,
             'dbId' => $mod->id,
             'title' => $mod->title,
+            'difficulty' => $mod->difficulty?->value,
             'items' => [],
         ], 201);
     }
@@ -387,12 +409,15 @@ class CurriculumController extends Controller
     public function updateModule(Request $request, int $courseId, int $moduleId): JsonResponse
     {
         $this->authoriseCourse($courseId);
-        $data = $request->validate(['title' => 'required|string|max:255']);
+        $data = $request->validate([
+            'title' => 'sometimes|required|string|max:255',
+            'difficulty' => ['sometimes', 'nullable', Rule::enum(GameDifficulty::class)],
+        ]);
 
         $mod = CourseModule::where('course_id', $courseId)->findOrFail($moduleId);
-        $mod->update(['title' => $data['title']]);
+        $mod->update($data);
 
-        return response()->json(['id' => 'module-'.$mod->id, 'title' => $mod->title]);
+        return response()->json(['id' => 'module-'.$mod->id, 'title' => $mod->title, 'difficulty' => $mod->difficulty?->value]);
     }
 
     public function destroyModule(int $courseId, int $moduleId): JsonResponse
@@ -400,6 +425,29 @@ class CurriculumController extends Controller
         $this->authoriseCourse($courseId);
         $mod = CourseModule::where('course_id', $courseId)->findOrFail($moduleId);
         $mod->delete();
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Save a new order for the course's modules, given as module ids from first to last.
+     */
+    public function reorderModules(Request $request, int $courseId): JsonResponse
+    {
+        $course = $this->authoriseCourse($courseId);
+        $data = $request->validate([
+            'modules' => 'required|array',
+            'modules.*' => 'required|integer|distinct',
+        ]);
+
+        $owned = CourseModule::where('course_id', $course->id)->whereIn('id', $data['modules'])->pluck('id')->all();
+        if (count($owned) !== count($data['modules'])) {
+            throw ValidationException::withMessages(['modules' => 'Every module must belong to this course.']);
+        }
+
+        foreach ($data['modules'] as $order => $moduleId) {
+            CourseModule::where('id', $moduleId)->update(['sort_order' => $order]);
+        }
 
         return response()->json(['ok' => true]);
     }
@@ -797,9 +845,9 @@ class CurriculumController extends Controller
             if (! self::uploadMatchesType($file, $data['type'])) {
                 return response()->json(['message' => 'Invalid file type for content type "'.$data['type'].'".'], 422);
             }
-            $filePath = self::storeUploadedFile($file, self::contentFolder($data['type']));
             $fileSize = $file->getSize();
             $filename = $file->getClientOriginalName();
+            $filePath = self::storeUploadedFile($file, self::contentFolder($data['type']));
             $url = null;
         }
 
@@ -886,9 +934,9 @@ class CurriculumController extends Controller
                 return response()->json(['message' => 'Invalid file type for content type "'.$item->type.'".'], 422);
             }
             self::deleteContentFile($item);
-            $filePath = self::storeUploadedFile($file, self::contentFolder($item->type));
             $fileSize = $file->getSize();
             $filename = $file->getClientOriginalName();
+            $filePath = self::storeUploadedFile($file, self::contentFolder($item->type));
             $url = null;
         }
 

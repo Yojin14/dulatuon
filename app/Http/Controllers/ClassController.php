@@ -6,6 +6,8 @@ use App\Models\Assignment;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Submission;
+use App\Support\CourseGates;
+use App\Support\CoursePlacement;
 use App\Support\StudentProgress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -233,6 +235,9 @@ class ClassController extends Controller
         }
 
         $modules = CurriculumController::formatCurriculum($course);
+        if ($user->role === 'student') {
+            $modules = self::withoutAnswerKeys($modules);
+        }
 
         $completedContentIds = [];
         $completedGameIds = [];
@@ -301,10 +306,34 @@ class ClassController extends Controller
                 'thumbnail' => $course->thumbnail,
                 'thumbnail_focus' => $course->thumbnail_focus ?? 'center',
                 'intro_video' => $course->intro_video,
+                'placement' => $user->role === 'student' ? CoursePlacement::forStudent($course->id, $user->id) : null,
                 'instructor' => $course->teachers->first(),
             ],
             'modules' => $modules,
+            'gates' => $user->role === 'student'
+                ? self::withoutAnswerKeys(CourseGates::forCourse($course->id))
+                : CourseGates::forCourse($course->id),
         ]);
+    }
+
+    /**
+     * Strip quiz answer keys from curriculum data, so students cannot read them from the page.
+     * Quizzes are graded on the server, so the browser never needs them.
+     *
+     * @param  array<int|string, mixed>  $data
+     * @return array<int|string, mixed>
+     */
+    private static function withoutAnswerKeys(array $data): array
+    {
+        unset($data['correctIndex']);
+
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                $data[$key] = self::withoutAnswerKeys($value);
+            }
+        }
+
+        return $data;
     }
 
     /**

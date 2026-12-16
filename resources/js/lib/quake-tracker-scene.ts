@@ -213,6 +213,9 @@ export class QuakeTrackerScene extends SimStage {
 
     private highlightColour = 0xfde047;
 
+    /** True when the highlighted structure is the right answer, which earns it a name tag even while labels are off. */
+    private highlightCorrect = false;
+
     /** When set, only these structures are drawn, whatever the layers say. */
     private candidates: StructureId[] | null = null;
 
@@ -298,9 +301,10 @@ export class QuakeTrackerScene extends SimStage {
         }
     }
 
-    /** Brighten and name one structure, e.g. the answer the student just picked. */
+    /** Brighten one structure, e.g. the answer the student just picked; a correct pick also reveals its name. */
     highlight(id: StructureId | null, correct = false): void {
         this.highlighted = id;
+        this.highlightCorrect = correct;
         this.highlightColour = correct ? 0x22c55e : 0xfde047;
         this.applyLayers();
     }
@@ -513,10 +517,10 @@ export class QuakeTrackerScene extends SimStage {
             const active = this.highlighted === view.structure.id;
             const visible = this.candidates ? this.candidates.includes(view.structure.id) : this.layers[view.structure.layer];
             view.line.visible = visible;
-            // The picked structure is lit up; every line on show carries its name tag.
+            // The picked structure is lit up; name tags show when labels are on, or on a correct pick.
             view.glow.visible = visible && active;
             (view.glow.material as THREE.MeshBasicMaterial).color.setHex(this.highlightColour);
-            view.label.visible = visible && this.labelsVisible;
+            view.label.visible = visible && (this.labelsVisible || (active && this.highlightCorrect));
         }
     }
 }

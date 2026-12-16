@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\GameDifficulty;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -21,10 +22,12 @@ class CourseModule extends Model
     protected $fillable = [
         'course_id',
         'title',
+        'difficulty',
         'sort_order',
     ];
 
     protected $casts = [
+        'difficulty' => GameDifficulty::class,
     ];
 
     public function course(): BelongsTo
