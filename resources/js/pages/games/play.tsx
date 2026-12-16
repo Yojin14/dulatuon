@@ -1,4 +1,8 @@
 import { AnswerTile } from '@/components/game/quiz/answer-tile';
+import {
+    GameBriefing,
+    shouldShowBriefing,
+} from '@/components/onboarding/game-briefing';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -33,6 +37,7 @@ import {
     Eye,
     Grid3x3,
     Heart,
+    HelpCircle,
     Layers,
     LifeBuoy,
     Lock,
@@ -911,13 +916,11 @@ function generateCrossword(
         c: number,
         dir: 'across' | 'down',
     ) =>
-        word
-            .split('')
-            .map((ch, i) => ({
-                ch,
-                r: dir === 'across' ? r : r + i,
-                c: dir === 'across' ? c + i : c,
-            }));
+        word.split('').map((ch, i) => ({
+            ch,
+            r: dir === 'across' ? r : r + i,
+            c: dir === 'across' ? c + i : c,
+        }));
 
     const canPlace = (
         word: string,
@@ -1684,6 +1687,7 @@ function IntroScreen({
     leaderboard,
     myId,
     onStart,
+    onHowToPlay,
     fullscreenChoice,
 }: {
     game: GameProp;
@@ -1691,6 +1695,7 @@ function IntroScreen({
     leaderboard: Leaderboard;
     myId: number | null;
     onStart: () => void;
+    onHowToPlay: () => void;
     fullscreenChoice?: React.ReactNode;
 }) {
     const meta = GAME_META[game.gameType];
@@ -1747,6 +1752,14 @@ function IntroScreen({
                             {fullscreenChoice}
                         </>
                     )}
+                    <Button
+                        variant="ghost"
+                        onClick={onHowToPlay}
+                        className="mt-3 w-full text-white/80 hover:bg-white/10 hover:text-white"
+                    >
+                        <HelpCircle />
+                        How to play
+                    </Button>
                 </div>
                 <p className="mt-4 text-xs font-medium text-white/50">
                     {SIMULATION_GAMES.includes(game.gameType)
@@ -2101,6 +2114,7 @@ export default function GamePlay() {
     const [matchKey, setMatchKey] = useState(0);
     const [muted, setMutedState] = useState(isMuted());
     const [medalRank, setMedalRank] = useState<number | null>(null);
+    const [briefingOpen, setBriefingOpen] = useState(false);
     const fullscreen = useFullscreen();
     const [fullscreenPref, setFullscreenPref] = useState(initialFullscreenPref);
     const changeFullscreenPref = useCallback((value: boolean) => {
@@ -2113,7 +2127,7 @@ export default function GamePlay() {
     }, []);
 
     const meta = GAME_META[game.gameType];
-    const elapsed = useStopwatch(phase === 'playing');
+    const elapsed = useStopwatch(phase === 'playing' && !briefingOpen);
     const startedAt = useRef(0);
 
     // Background music (per game mode) plays only while actively playing a match.
@@ -2183,7 +2197,26 @@ export default function GamePlay() {
         setMatchKey((k) => k + 1);
         startedAt.current = Date.now();
         setPhase('playing');
-    }, [fullscreenPref, fullscreen]);
+        // The first match of each kind of game opens Professor Sheng's briefing over the loaded game.
+        if (shouldShowBriefing(myId, game.gameType)) {
+            setBriefingOpen(true);
+        }
+    }, [fullscreenPref, fullscreen, myId, game.gameType]);
+
+    /**
+     * Closing the briefing mid-match starts the clock from zero. Timed games restart so no
+     * question ran out while the student was reading; 3D scenes stay loaded.
+     */
+    const closeBriefing = useCallback(() => {
+        setBriefingOpen(false);
+        if (phase !== 'playing') {
+            return;
+        }
+        startedAt.current = Date.now();
+        if (!SIMULATION_GAMES.includes(game.gameType)) {
+            setMatchKey((k) => k + 1);
+        }
+    }, [phase, game.gameType]);
 
     const handleFinish = useCallback(
         async (localAnswers: Record<number, string>) => {
@@ -2381,6 +2414,7 @@ export default function GamePlay() {
                         leaderboard={leaderboard}
                         myId={myId}
                         onStart={startMatch}
+                        onHowToPlay={() => setBriefingOpen(true)}
                         fullscreenChoice={
                             <FullscreenChoice
                                 supported={fullscreen.supported}
@@ -2402,6 +2436,32 @@ export default function GamePlay() {
                     renderPlayer()
                 )}
             </main>
+
+            <GameBriefing
+                open={briefingOpen}
+                onClose={closeBriefing}
+                onStart={
+                    phase === 'playing'
+                        ? () => {}
+                        : me.livesRemaining === null || me.livesRemaining > 0
+                          ? startMatch
+                          : undefined
+                }
+                inMatch={phase === 'playing'}
+                userId={myId}
+                gameType={game.gameType}
+                label={meta.label}
+                title={game.title}
+                description={game.description}
+                icon={meta.icon}
+                accent={
+                    WORLDS[SIMULATION_WORLD[game.gameType] ?? 'default'].accent
+                }
+                points={game.points}
+                livesTotal={me.livesTotal}
+                livesRemaining={me.livesRemaining}
+                isSimulation={SIMULATION_GAMES.includes(game.gameType)}
+            />
 
             {medalRank !== null && (
                 <MedalPopup

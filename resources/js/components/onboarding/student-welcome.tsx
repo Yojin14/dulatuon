@@ -59,13 +59,19 @@ const STEPS = 3;
 
 const GUIDE_NAME = 'Professor Sheng';
 
-const pose = (n: number) => `/avatars/pixel/pose${n}.webp`;
+export const pose = (n: number) => `/avatars/pixel/pose${n}.webp`;
+
+export interface GuideLine {
+    pose: string;
+    flip: boolean;
+    line: string;
+}
 
 /**
  * One line and one pose (`public/avatars/pixel/pose1-8.webp`) per step. She stands to the right of
  * the dialog, so `flip` mirrors poses that gesture to the right.
  */
-const GUIDE_STEPS = [
+const GUIDE_STEPS: GuideLine[] = [
     {
         pose: pose(3),
         flip: false,
@@ -109,10 +115,11 @@ function GuideSprite({
 
 /**
  * Professor Sheng talks through each step. On wide screens she stands beside the dialog with a
- * speech bubble; on narrow screens she sits inside it as a compact strip.
+ * speech bubble; on narrow screens she sits inside it as a compact strip. Place it inside a
+ * relatively positioned dialog; `step` re-runs the bubble's entrance animation.
  */
-function TourGuide({ step }: { step: number }) {
-    const { pose: src, line, flip } = GUIDE_STEPS[step];
+export function TourGuide({ guide, step }: { guide: GuideLine; step: number }) {
+    const { pose: src, line, flip } = guide;
 
     const bubble = (
         <div
@@ -218,7 +225,7 @@ export function StudentWelcome({
                                 />
                             </div>
                             <div className="px-6 pt-4 pb-1">
-                                <TourGuide step={0} />
+                                <TourGuide guide={GUIDE_STEPS[0]} step={0} />
                                 <DialogTitle className="font-display text-2xl font-extrabold tracking-[-0.03em]">
                                     Welcome to Dulatuon
                                 </DialogTitle>
@@ -277,7 +284,7 @@ export function StudentWelcome({
 
                     {step === 1 && (
                         <div className="px-6 pt-7 pb-1">
-                            <TourGuide step={1} />
+                            <TourGuide guide={GUIDE_STEPS[1]} step={1} />
                             <DialogTitle className="font-display text-2xl font-extrabold tracking-[-0.03em]">
                                 Climb from Bronze to Diamond
                             </DialogTitle>
@@ -305,7 +312,7 @@ export function StudentWelcome({
 
                     {step === 2 && (
                         <div className="px-6 pt-7 pb-1">
-                            <TourGuide step={2} />
+                            <TourGuide guide={GUIDE_STEPS[2]} step={2} />
                             <DialogTitle className="font-display text-2xl font-extrabold tracking-[-0.03em]">
                                 Ready? Start your first run
                             </DialogTitle>
