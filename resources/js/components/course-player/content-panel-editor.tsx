@@ -5,12 +5,15 @@ import {
     GameBuilder,
     MeetingBuilder,
     QuizBuilder,
+    type CourseGateKind,
 } from '@/components/course-player/builders';
 import {
     CONTENT_META,
     GAME_TYPE_META,
     SIMULATION_GAMES,
+    lessonEntries,
     lessonLabel,
+    type LessonEntry,
 } from '@/components/course-player/helpers';
 import {
     type Assessment,
@@ -18,6 +21,7 @@ import {
     type CourseModule,
     type Game,
     type Meeting,
+    type Quiz,
     type Session,
 } from '@/components/course-player/types';
 import {
@@ -34,20 +38,40 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { type SharedData } from '@/types';
+import {
+    DndContext,
+    KeyboardSensor,
+    PointerSensor,
+    closestCenter,
+    useSensor,
+    useSensors,
+    type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+    SortableContext,
+    arrayMove,
+    sortableKeyboardCoordinates,
+    useSortable,
+    verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
+    BookOpen,
     ClipboardList,
     ExternalLink,
+    Gamepad2,
+    GripVertical,
     History,
     PenLine,
     Pencil,
-    Plus,
     Trash2,
     Video,
+    type LucideIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 // ─── Content Panel Editor (right panel, edit mode) ────────────────────────────
 export interface ContentPanelEditorProps {
@@ -67,6 +91,11 @@ export interface ContentPanelEditorProps {
     onAddGame: (g: Game) => void;
     onUpdateGame: (g: Game) => void;
     onDeleteGame: (id: string) => void;
+    /** Which course gates exist, so the picker can offer the missing ones. */
+    existingGates?: Record<CourseGateKind, boolean>;
+    onAddGate?: (kind: CourseGateKind, quiz: Quiz) => Promise<boolean>;
+    /** Save a new order for every item in this lesson, as item ids top to bottom. */
+    onReorder?: (ids: string[]) => void;
 }
 export function ContentPanelEditor({
     session,
@@ -84,6 +113,9 @@ export function ContentPanelEditor({
     onAddGame,
     onUpdateGame,
     onDeleteGame,
+    existingGates,
+    onAddGate,
+    onReorder,
 }: ContentPanelEditorProps) {
     type PanelMode =
         | 'list'
@@ -130,541 +162,455 @@ export function ContentPanelEditor({
 
     if (mode === 'add-content' || mode === 'edit-content')
         return (
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={reset}
-                        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-violet-600"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                        {mode === 'edit-content'
-                            ? 'Edit Content'
-                            : 'Add Content'}
-                    </button>
-                </div>
-                <div className="rounded-3xl border bg-card p-4 shadow-panel sm:p-5">
-                    <ContentPicker
-                        initial={editingContent ?? undefined}
-                        courseId={courseId}
-                        lessonId={session.id}
-                        resumeDraft={resumeDraft}
-                        onSave={(item) => {
-                            if (mode === 'edit-content') {
-                                onUpdateContent(item);
-                            } else {
-                                onAddContent(item);
-                            }
-                            reset();
-                        }}
-                        onCancel={reset}
-                    />
-                </div>
-            </div>
+            <EditorFrame onBack={reset}>
+                <ContentPicker
+                    initial={editingContent ?? undefined}
+                    courseId={courseId}
+                    lessonId={session.id}
+                    resumeDraft={resumeDraft}
+                    onSave={(item) => {
+                        if (mode === 'edit-content') {
+                            onUpdateContent(item);
+                        } else {
+                            onAddContent(item);
+                        }
+                        reset();
+                    }}
+                    onCancel={reset}
+                />
+            </EditorFrame>
         );
 
     if (mode === 'add-assessment' || mode === 'edit-assessment') {
         const isEditAssessment =
             mode === 'edit-assessment' && editingAssessment;
         return (
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={reset}
-                        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-violet-600"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                        {isEditAssessment
-                            ? 'Edit Assessment'
-                            : 'Add Assessment'}
-                    </button>
-                </div>
-                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-                    {isEditAssessment ? (
-                        editingAssessment.kind === 'quiz' ? (
-                            <QuizBuilder
-                                initial={editingAssessment}
-                                onSave={(q) => {
-                                    onUpdateAssessment(q);
-                                    reset();
-                                }}
-                                onCancel={reset}
-                            />
-                        ) : (
-                            <AssignmentBuilder
-                                initial={editingAssessment}
-                                onSave={(a) => {
-                                    onUpdateAssessment(a);
-                                    reset();
-                                }}
-                                onCancel={reset}
-                            />
-                        )
-                    ) : (
-                        <AssessmentPicker
-                            onAdd={(a) => {
-                                onAddAssessment(a);
+            <EditorFrame
+                onBack={reset}
+                title={
+                    !isEditAssessment
+                        ? 'Add assessment'
+                        : editingAssessment.kind === 'quiz'
+                          ? 'Edit quiz'
+                          : 'Edit assignment'
+                }
+            >
+                {isEditAssessment ? (
+                    editingAssessment.kind === 'quiz' ? (
+                        <QuizBuilder
+                            initial={editingAssessment}
+                            onSave={(q) => {
+                                onUpdateAssessment(q);
                                 reset();
                             }}
                             onCancel={reset}
                         />
-                    )}
-                </div>
-            </div>
+                    ) : (
+                        <AssignmentBuilder
+                            initial={editingAssessment}
+                            onSave={(a) => {
+                                onUpdateAssessment(a);
+                                reset();
+                            }}
+                            onCancel={reset}
+                        />
+                    )
+                ) : (
+                    <AssessmentPicker
+                        onAdd={(a) => {
+                            onAddAssessment(a);
+                            reset();
+                        }}
+                        onCancel={reset}
+                        existingGates={existingGates}
+                        onAddGate={
+                            onAddGate &&
+                            ((kind, quiz) => {
+                                void onAddGate(kind, quiz).then(
+                                    (saved) => saved && reset(),
+                                );
+                            })
+                        }
+                    />
+                )}
+            </EditorFrame>
         );
     }
 
     if (mode === 'add-meeting' || mode === 'edit-meeting')
         return (
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={reset}
-                        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-emerald-600"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                        {mode === 'edit-meeting'
-                            ? 'Edit Meeting'
-                            : 'Add Meeting'}
-                    </button>
-                </div>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
-                    <MeetingBuilder
-                        initial={editingMeeting ?? undefined}
-                        onSave={(m) => {
-                            if (mode === 'edit-meeting') {
-                                onUpdateMeeting(m);
-                            } else {
-                                onAddMeeting(m);
-                            }
-                            reset();
-                        }}
-                        onCancel={reset}
-                    />
-                </div>
-            </div>
+            <EditorFrame
+                onBack={reset}
+                title={
+                    mode === 'edit-meeting'
+                        ? 'Edit meeting'
+                        : 'Schedule meeting'
+                }
+            >
+                <MeetingBuilder
+                    initial={editingMeeting ?? undefined}
+                    onSave={(m) => {
+                        if (mode === 'edit-meeting') {
+                            onUpdateMeeting(m);
+                        } else {
+                            onAddMeeting(m);
+                        }
+                        reset();
+                    }}
+                    onCancel={reset}
+                />
+            </EditorFrame>
         );
 
     if (mode === 'add-game' || mode === 'edit-game')
         return (
-            <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
-                <div className="flex items-center gap-2">
-                    <button
-                        onClick={reset}
-                        className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-violet-600"
-                    >
-                        <ArrowLeft className="h-4 w-4" />
-                        {mode === 'edit-game' ? 'Edit Game' : 'Add Game'}
-                    </button>
-                </div>
-                <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-4 dark:border-violet-900/50 dark:bg-violet-950/20">
-                    <GameBuilder
-                        initial={editingGame ?? undefined}
-                        moduleDifficulty={module?.difficulty ?? null}
-                        moduleTitle={module?.title}
-                        onSave={(g) => {
-                            if (mode === 'edit-game') {
-                                onUpdateGame(g);
-                            } else {
-                                onAddGame(g);
-                            }
-                            reset();
-                        }}
-                        onCancel={reset}
-                    />
-                </div>
-            </div>
+            <EditorFrame
+                onBack={reset}
+                title={mode === 'edit-game' ? 'Edit game' : 'Add game'}
+            >
+                <GameBuilder
+                    initial={editingGame ?? undefined}
+                    moduleDifficulty={module?.difficulty ?? null}
+                    moduleTitle={module?.title}
+                    onSave={(g) => {
+                        if (mode === 'edit-game') {
+                            onUpdateGame(g);
+                        } else {
+                            onAddGame(g);
+                        }
+                        reset();
+                    }}
+                    onCancel={reset}
+                />
+            </EditorFrame>
         );
+
+    const entries = lessonEntries(session);
+    const canSort = !!onReorder && entries.length > 1;
+
+    const summary = (
+        [
+            [session.contents.length, 'material'],
+            [session.assessments.length, 'assessment'],
+            [games.length, 'game'],
+            [session.meetings.length, 'meeting'],
+        ] as Array<[number, string]>
+    )
+        .filter(([n]) => n > 0)
+        .map(([n, word]) => countOf(n, word))
+        .join(' · ');
+
+    const addChoices: AddChoice[] = [
+        {
+            label: 'Material',
+            hint: 'A flipbook, video or file to read or watch',
+            icon: BookOpen,
+            onClick: () => setMode('add-content'),
+        },
+        {
+            label: 'Assessment',
+            hint: 'A quiz or assignment that checks understanding',
+            icon: ClipboardList,
+            onClick: () => setMode('add-assessment'),
+        },
+        {
+            label: 'Game',
+            hint: 'A lab or challenge to practise and earn XP',
+            icon: Gamepad2,
+            onClick: () => {
+                setEditingGame(null);
+                setMode('add-game');
+            },
+        },
+        {
+            label: 'Meeting',
+            hint: 'A live class with a link to join',
+            icon: Video,
+            onClick: () => setMode('add-meeting'),
+        },
+    ];
+
+    const renderEntry = (entry: LessonEntry, index: number) => {
+        const shared = { id: entry.id, step: index + 1, sortable: canSort };
+        if (entry.kind === 'content') {
+            const c = entry.item;
+            return (
+                <EditorRow
+                    key={c.id}
+                    {...shared}
+                    title={c.title}
+                    meta={`Material · ${CONTENT_META[c.type].label}`}
+                    icon={
+                        <ItemIcon className={CONTENT_META[c.type].badge}>
+                            {CONTENT_META[c.type].icon}
+                        </ItemIcon>
+                    }
+                    onEdit={() => {
+                        setEditingContent(c);
+                        setMode('edit-content');
+                    }}
+                    onDelete={() =>
+                        setDeleteTarget({
+                            type: 'content',
+                            id: c.id,
+                            name: c.title,
+                        })
+                    }
+                />
+            );
+        }
+        if (entry.kind === 'assessment') {
+            const a = entry.item;
+            return (
+                <EditorRow
+                    key={a.id}
+                    {...shared}
+                    title={a.title}
+                    meta={
+                        a.kind === 'quiz'
+                            ? `Quiz · ${countOf(a.questions.length, 'question')}`
+                            : `Assignment · ${a.maxScore} pts${a.dueDate ? ` · Due ${a.dueDate}` : ''}`
+                    }
+                    icon={
+                        a.kind === 'quiz' ? (
+                            <ItemIcon className="bg-primary/10 text-primary">
+                                <ClipboardList className="size-4" />
+                            </ItemIcon>
+                        ) : (
+                            <ItemIcon className="bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300">
+                                <PenLine className="size-4" />
+                            </ItemIcon>
+                        )
+                    }
+                    onEdit={() => {
+                        setEditingAssessment(a);
+                        setMode('edit-assessment');
+                    }}
+                    onDelete={() =>
+                        setDeleteTarget({
+                            type: 'assessment',
+                            id: a.id,
+                            name: a.title,
+                        })
+                    }
+                />
+            );
+        }
+        if (entry.kind === 'game') {
+            const g = entry.item;
+            const meta = GAME_TYPE_META[g.gameType];
+            return (
+                <EditorRow
+                    key={g.id}
+                    {...shared}
+                    title={g.title}
+                    meta={[
+                        `Game · ${meta.label}`,
+                        countOf(g.items.length, gameUnit(g)),
+                        countOf(g.points, 'pt'),
+                        g.lives > 0
+                            ? `${g.lives} ${g.lives === 1 ? 'life' : 'lives'} a day`
+                            : null,
+                    ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    icon={
+                        <ItemIcon className={meta.chip}>
+                            <meta.icon className="size-4" />
+                        </ItemIcon>
+                    }
+                    onEdit={() => {
+                        setEditingGame(g);
+                        setMode('edit-game');
+                    }}
+                    onDelete={() =>
+                        setDeleteTarget({
+                            type: 'game',
+                            id: g.id,
+                            name: g.title,
+                        })
+                    }
+                />
+            );
+        }
+        const m = entry.item;
+        const meetDate = new Date(m.scheduledAt);
+        const dateStr = meetDate.toLocaleDateString('en-US', {
+            timeZone: m.timezone,
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+        });
+        const timeOptions = {
+            timeZone: m.timezone,
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+        } as const;
+        const timeStr = meetDate.toLocaleTimeString('en-US', timeOptions);
+        const endStr = m.durationMinutes
+            ? new Date(
+                  meetDate.getTime() + m.durationMinutes * 60000,
+              ).toLocaleTimeString('en-US', timeOptions)
+            : null;
+        const tzCity =
+            m.timezone.split('/').pop()?.replace(/_/g, ' ') ?? m.timezone;
+        return (
+            <EditorRow
+                key={m.id}
+                {...shared}
+                title={m.title}
+                meta={`Meeting · ${dateStr} · ${timeStr}${endStr ? ` to ${endStr}` : ''} (${tzCity})`}
+                icon={
+                    <ItemIcon className="bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300">
+                        <Video className="size-4" />
+                    </ItemIcon>
+                }
+                trailing={
+                    <a
+                        href={m.meetLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="relative z-10 inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11"
+                    >
+                        Join
+                        <ExternalLink className="size-3.5" />
+                    </a>
+                }
+                onEdit={() => {
+                    setEditingMeeting(m);
+                    setMode('edit-meeting');
+                }}
+                onDelete={() =>
+                    setDeleteTarget({
+                        type: 'meeting',
+                        id: m.id,
+                        name: m.title,
+                    })
+                }
+            />
+        );
+    };
 
     return (
         <div className="flex flex-1 flex-col overflow-y-auto">
-            {/* Session header — minimal */}
-            <div className="shrink-0 border-b border-border px-5 py-3.5">
-                <p className="truncate text-sm font-semibold text-foreground">
-                    {lessonLabel(session.title)}
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {session.contents.length} material
-                    {session.contents.length !== 1 ? 's' : ''}
-                    {' · '}
-                    {session.assessments.length} assessment
-                    {session.assessments.length !== 1 ? 's' : ''}
-                    {' · '}
-                    {session.meetings.length} meeting
-                    {session.meetings.length !== 1 ? 's' : ''}
-                </p>
-            </div>
+            <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-7">
+                <header className="mb-5">
+                    <h2 className="font-display text-2xl leading-tight font-semibold tracking-[-0.02em] text-foreground">
+                        {lessonLabel(session.title)}
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        {summary || 'Nothing in this lesson yet.'}
+                    </p>
+                </header>
 
-            <div className="flex-1 divide-y divide-border overflow-y-auto">
-                {/* Materials */}
-                <div className="px-5 py-4">
-                    <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-bold text-foreground">
-                            Materials
-                        </span>
-                        <button
-                            onClick={() => setMode('add-content')}
-                            className="flex cursor-pointer items-center gap-1 rounded-full bg-violet-100 px-3 py-1.5 text-xs font-bold text-violet-700 transition-colors hover:bg-violet-200 dark:bg-violet-400/15 dark:text-violet-200 dark:hover:bg-violet-400/25"
+                <section
+                    aria-labelledby="lesson-flow-title"
+                    className="overflow-hidden rounded-2xl border bg-card shadow-panel"
+                >
+                    <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 sm:px-5">
+                        <h3
+                            id="lesson-flow-title"
+                            className="text-sm font-semibold text-foreground"
                         >
-                            <Plus className="h-3.5 w-3.5" />
-                            Add
-                        </button>
+                            In this lesson
+                        </h3>
+                        <p className="text-xs text-muted-foreground sm:ml-auto">
+                            {canSort
+                                ? 'Students go top to bottom. Drag to reorder.'
+                                : 'Students go through these top to bottom.'}
+                        </p>
                     </div>
+
                     {pendingDraft && (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setResumeDraft(true);
-                                setMode('add-content');
-                            }}
-                            className="mb-2 flex w-full cursor-pointer items-center gap-2.5 rounded-xl bg-amber-50 px-2.5 py-2 text-left transition-colors hover:bg-amber-100 dark:bg-amber-400/10 dark:hover:bg-amber-400/15"
-                        >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-amber-200 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200">
-                                <History className="h-3.5 w-3.5" />
+                        <div className="relative flex items-center gap-3 border-t bg-amber-50 px-4 py-2.5 transition-colors hover:bg-amber-100 sm:px-5 dark:bg-amber-400/10 dark:hover:bg-amber-400/15">
+                            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-200 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200">
+                                <History className="size-4" />
                             </span>
-                            <span className="min-w-0 flex-1">
-                                <span className="block truncate text-xs font-bold text-amber-950 dark:text-amber-100">
-                                    {pendingDraft.title || 'Untitled flipbook'}{' '}
-                                    · unsaved
-                                </span>
-                                <span className="block text-[11px] text-amber-800/80 dark:text-amber-200/70">
-                                    {pendingDraft.pages.length}{' '}
-                                    {pendingDraft.pages.length === 1
-                                        ? 'page'
-                                        : 'pages'}{' '}
-                                    · {formatDraftTime(pendingDraft.savedAt)} ·
-                                    Continue editing
-                                </span>
+                            <div className="min-w-0 flex-1">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setResumeDraft(true);
+                                        setMode('add-content');
+                                    }}
+                                    className="block w-full truncate text-left text-sm font-semibold text-amber-950 after:absolute after:inset-0 focus-visible:outline-none dark:text-amber-100"
+                                >
+                                    {pendingDraft.title || 'Untitled flipbook'}
+                                </button>
+                                <p className="truncate text-xs text-amber-900/80 dark:text-amber-200/80">
+                                    Unsaved draft ·{' '}
+                                    {countOf(pendingDraft.pages.length, 'page')}{' '}
+                                    · {formatDraftTime(pendingDraft.savedAt)}
+                                </p>
+                            </div>
+                            <span className="shrink-0 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                                Continue
                             </span>
-                        </button>
-                    )}
-                    {session.contents.length === 0 && !pendingDraft ? (
-                        <p className="text-xs text-muted-foreground/60 dark:text-muted-foreground">
-                            No materials yet.
-                        </p>
-                    ) : session.contents.length === 0 ? null : (
-                        <div className="space-y-0.5">
-                            {session.contents.map((c) => (
-                                <div
-                                    key={c.id}
-                                    className="group flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50"
-                                >
-                                    <span
-                                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-xs ${CONTENT_META[c.type].badge}`}
-                                    >
-                                        {CONTENT_META[c.type].icon}
-                                    </span>
-                                    <div className="min-w-0 flex-1">
-                                        <p className="truncate text-[13px] font-medium text-foreground">
-                                            {c.title}
-                                        </p>
-                                        <p className="text-[11px] text-muted-foreground">
-                                            {CONTENT_META[c.type].label}
-                                        </p>
-                                    </div>
-                                    <div className="flex shrink-0 gap-0.5 opacity-0 transition group-hover:opacity-100">
-                                        <button
-                                            onClick={() => {
-                                                setEditingContent(c);
-                                                setMode('edit-content');
-                                            }}
-                                            className="rounded p-1 text-muted-foreground/60 transition hover:text-violet-500"
-                                        >
-                                            <Pencil className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                            onClick={() =>
-                                                setDeleteTarget({
-                                                    type: 'content',
-                                                    id: c.id,
-                                                    name: c.title,
-                                                })
-                                            }
-                                            className="rounded p-1 text-muted-foreground/60 transition hover:text-red-400"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
-                                    </div>
-                                </div>
-                            ))}
                         </div>
                     )}
-                </div>
 
-                {/* Assessments */}
-                <div className="px-5 py-4">
-                    <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-bold text-foreground">
-                            Assessments
-                        </span>
-                        <button
-                            onClick={() => setMode('add-assessment')}
-                            className="flex cursor-pointer items-center gap-1 rounded-full bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-800 transition-colors hover:bg-amber-200 dark:bg-amber-400/15 dark:text-amber-200 dark:hover:bg-amber-400/25"
-                        >
-                            <Plus className="h-3.5 w-3.5" />
-                            Add
-                        </button>
-                    </div>
-                    {session.assessments.length === 0 ? (
-                        <p className="text-xs text-muted-foreground/60 dark:text-muted-foreground">
-                            No assessments yet.
-                        </p>
-                    ) : (
-                        <div className="space-y-0.5">
-                            {session.assessments.map((a) => (
-                                <div
-                                    key={a.id}
-                                    className="group flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50"
-                                >
-                                    <span
-                                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded ${a.kind === 'quiz' ? 'bg-primary/10 text-primary' : 'bg-amber-50 text-amber-500'}`}
+                    {entries.length === 0 ? (
+                        <div className="border-t px-4 py-4 sm:px-5">
+                            <p className="mb-3 text-sm text-muted-foreground">
+                                Add the first step. You can mix materials,
+                                assessments, games and meetings in any order.
+                            </p>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                                {addChoices.map((choice) => (
+                                    <button
+                                        key={choice.label}
+                                        type="button"
+                                        onClick={choice.onClick}
+                                        className="flex items-center gap-3 rounded-xl border border-dashed px-3 py-3 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                     >
-                                        {a.kind === 'quiz' ? (
-                                            <ClipboardList className="h-3.5 w-3.5" />
-                                        ) : (
-                                            <PenLine className="h-3.5 w-3.5" />
-                                        )}
-                                    </span>
-                                    <div className="min-w-0 flex-1">
-                                        <p className="truncate text-[13px] font-medium text-foreground">
-                                            {a.title}
-                                        </p>
-                                        <p className="text-[11px] text-muted-foreground">
-                                            {a.kind === 'quiz'
-                                                ? `Quiz · ${a.questions.length}Q`
-                                                : `Assignment · ${a.maxScore} pts${a.dueDate ? ` · Due ${a.dueDate}` : ''}`}
-                                        </p>
-                                    </div>
-                                    <div className="flex shrink-0 gap-0.5 opacity-0 transition group-hover:opacity-100">
-                                        <button
-                                            onClick={() => {
-                                                setEditingAssessment(a);
-                                                setMode('edit-assessment');
-                                            }}
-                                            className="rounded p-1 text-muted-foreground/60 transition hover:text-violet-500"
-                                        >
-                                            <Pencil className="h-3.5 w-3.5" />
-                                        </button>
-                                        <button
-                                            onClick={() =>
-                                                setDeleteTarget({
-                                                    type: 'assessment',
-                                                    id: a.id,
-                                                    name: a.title,
-                                                })
-                                            }
-                                            className="rounded p-1 text-muted-foreground/60 transition hover:text-red-400"
-                                        >
-                                            <Trash2 className="h-3.5 w-3.5" />
-                                        </button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
-
-                {/* Games */}
-                <div className="px-5 py-4">
-                    <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-bold text-foreground">
-                            Games
-                        </span>
-                        <button
-                            onClick={() => {
-                                setEditingGame(null);
-                                setMode('add-game');
-                            }}
-                            className="flex cursor-pointer items-center gap-1 rounded-full bg-violet-100 px-3 py-1.5 text-xs font-bold text-violet-700 transition-colors hover:bg-violet-200 dark:bg-violet-400/15 dark:text-violet-200 dark:hover:bg-violet-400/25"
-                        >
-                            <Plus className="h-3.5 w-3.5" />
-                            Add
-                        </button>
-                    </div>
-                    {games.length === 0 ? (
-                        <p className="text-xs text-muted-foreground/60 dark:text-muted-foreground">
-                            No games yet.
-                        </p>
-                    ) : (
-                        <div className="space-y-0.5">
-                            {games.map((g) => {
-                                const meta = GAME_TYPE_META[g.gameType];
-                                return (
-                                    <div
-                                        key={g.id}
-                                        className="group flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50"
-                                    >
-                                        <span
-                                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded text-xs ${meta.chip}`}
-                                        >
-                                            <meta.icon className="size-3.5" />
+                                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                                            <choice.icon className="size-4" />
                                         </span>
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-[13px] font-medium text-foreground">
-                                                {g.title}
-                                            </p>
-                                            <p className="text-[11px] text-muted-foreground">
-                                                {meta.label} · {g.items.length}{' '}
-                                                {SIMULATION_GAMES.includes(
-                                                    g.gameType,
-                                                )
-                                                    ? 'checkpoints'
-                                                    : g.gameType ===
-                                                        'memory_match'
-                                                      ? 'pairs'
-                                                      : g.gameType ===
-                                                              'crossword' ||
-                                                          g.gameType ===
-                                                              'hangman'
-                                                        ? 'words'
-                                                        : 'questions'}{' '}
-                                                · {g.points} pts
-                                                {g.lives > 0
-                                                    ? ` · ${g.lives}♥/day`
-                                                    : ''}
-                                            </p>
-                                        </div>
-                                        <div className="flex shrink-0 gap-0.5 opacity-0 transition group-hover:opacity-100">
-                                            <button
-                                                onClick={() => {
-                                                    setEditingGame(g);
-                                                    setMode('edit-game');
-                                                }}
-                                                className="rounded p-1 text-muted-foreground/60 transition hover:text-violet-500"
-                                            >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                            </button>
-                                            <button
-                                                onClick={() =>
-                                                    setDeleteTarget({
-                                                        type: 'game',
-                                                        id: g.id,
-                                                        name: g.title,
-                                                    })
-                                                }
-                                                className="rounded p-1 text-muted-foreground/60 transition hover:text-red-400"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                </div>
-
-                {/* Meetings */}
-                <div className="px-5 py-4">
-                    <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-bold text-foreground">
-                            Meetings
-                        </span>
-                        <button
-                            onClick={() => setMode('add-meeting')}
-                            className="flex cursor-pointer items-center gap-1 rounded-full bg-emerald-100 px-3 py-1.5 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-200 dark:bg-emerald-400/15 dark:text-emerald-200 dark:hover:bg-emerald-400/25"
-                        >
-                            <Plus className="h-3.5 w-3.5" />
-                            Add
-                        </button>
-                    </div>
-                    {session.meetings.length === 0 ? (
-                        <p className="text-xs text-muted-foreground/60 dark:text-muted-foreground">
-                            No meetings yet.
-                        </p>
-                    ) : (
-                        <div className="space-y-0.5">
-                            {session.meetings.map((m) => {
-                                const meetDate = new Date(m.scheduledAt);
-                                const dateStr = meetDate.toLocaleDateString(
-                                    'en-US',
-                                    {
-                                        timeZone: m.timezone,
-                                        weekday: 'short',
-                                        month: 'short',
-                                        day: 'numeric',
-                                    },
-                                );
-                                const timeStr = meetDate.toLocaleTimeString(
-                                    'en-US',
-                                    {
-                                        timeZone: m.timezone,
-                                        hour: '2-digit',
-                                        minute: '2-digit',
-                                        hour12: true,
-                                    },
-                                );
-                                const endStr = m.durationMinutes
-                                    ? new Date(
-                                          meetDate.getTime() +
-                                              m.durationMinutes * 60000,
-                                      ).toLocaleTimeString('en-US', {
-                                          timeZone: m.timezone,
-                                          hour: '2-digit',
-                                          minute: '2-digit',
-                                          hour12: true,
-                                      })
-                                    : null;
-                                const tzCity =
-                                    m.timezone
-                                        .split('/')
-                                        .pop()
-                                        ?.replace(/_/g, ' ') ?? m.timezone;
-                                return (
-                                    <div
-                                        key={m.id}
-                                        className="group flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent/50"
-                                    >
-                                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-emerald-50 text-emerald-500">
-                                            <Video className="h-3.5 w-3.5" />
+                                        <span className="min-w-0">
+                                            <span className="block text-sm font-semibold text-foreground">
+                                                Add {choice.label.toLowerCase()}
+                                            </span>
+                                            <span className="block text-xs text-muted-foreground">
+                                                {choice.hint}
+                                            </span>
                                         </span>
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-[13px] font-medium text-foreground">
-                                                {m.title}
-                                            </p>
-                                            <p className="text-[11px] text-muted-foreground">
-                                                {dateStr} · {timeStr}
-                                                {endStr ? ` – ${endStr}` : ''} (
-                                                {tzCity})
-                                            </p>
-                                            <a
-                                                href={m.meetLink}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="inline-flex items-center gap-0.5 text-[11px] text-emerald-500 hover:underline"
-                                            >
-                                                <ExternalLink className="h-2.5 w-2.5" />
-                                                Join
-                                            </a>
-                                        </div>
-                                        <div className="flex shrink-0 gap-0.5 opacity-0 transition group-hover:opacity-100">
-                                            <button
-                                                onClick={() => {
-                                                    setEditingMeeting(m);
-                                                    setMode('edit-meeting');
-                                                }}
-                                                className="rounded p-1 text-muted-foreground/60 transition hover:text-violet-500"
-                                            >
-                                                <Pencil className="h-3.5 w-3.5" />
-                                            </button>
-                                            <button
-                                                onClick={() =>
-                                                    setDeleteTarget({
-                                                        type: 'meeting',
-                                                        id: m.id,
-                                                        name: m.title,
-                                                    })
-                                                }
-                                                className="rounded p-1 text-muted-foreground/60 transition hover:text-red-400"
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" />
-                                            </button>
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                                    </button>
+                                ))}
+                            </div>
                         </div>
+                    ) : (
+                        <>
+                            <SortableList
+                                ids={entries.map((entry) => entry.id)}
+                                onReorder={canSort ? onReorder : undefined}
+                            >
+                                <ol className="divide-y border-t">
+                                    {entries.map(renderEntry)}
+                                </ol>
+                            </SortableList>
+                            <div className="flex flex-wrap items-center gap-1 border-t bg-muted/40 px-3 py-2 sm:px-4">
+                                <span className="px-1 text-xs font-semibold text-muted-foreground">
+                                    Add
+                                </span>
+                                {addChoices.map((choice) => (
+                                    <Button
+                                        key={choice.label}
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={choice.onClick}
+                                        title={choice.hint}
+                                        className="text-foreground hover:bg-primary/10 hover:text-primary pointer-coarse:h-11"
+                                    >
+                                        <choice.icon className="text-primary" />
+                                        {choice.label}
+                                    </Button>
+                                ))}
+                            </div>
+                        </>
                     )}
-                </div>
+                </section>
             </div>
 
             {/* Delete confirm dialog */}
@@ -675,21 +621,19 @@ export function ContentPanelEditor({
                 <DialogContent className="max-w-sm">
                     <DialogHeader>
                         <DialogTitle className="flex items-center gap-2">
-                            <AlertTriangle className="h-5 w-5 text-red-500" />
-                            Delete{' '}
+                            <AlertTriangle className="size-5 text-destructive" />
+                            Delete this{' '}
                             {deleteTarget?.type === 'content'
-                                ? 'Content'
-                                : deleteTarget?.type === 'meeting'
-                                  ? 'Meeting'
-                                  : deleteTarget?.type === 'game'
-                                    ? 'Game'
-                                    : 'Assessment'}
+                                ? 'material'
+                                : deleteTarget?.type}
                             ?
                         </DialogTitle>
                     </DialogHeader>
                     <p className="text-sm text-muted-foreground">
-                        "<strong>{deleteTarget?.name}</strong>" will be
-                        permanently removed.
+                        <strong className="font-semibold text-foreground">
+                            {deleteTarget?.name}
+                        </strong>{' '}
+                        will be removed from this lesson. This can't be undone.
                     </p>
                     <DialogFooter className="gap-2">
                         <Button
@@ -718,5 +662,213 @@ export function ContentPanelEditor({
                 </DialogContent>
             </Dialog>
         </div>
+    );
+}
+
+function countOf(n: number, word: string): string {
+    return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function gameUnit(game: Game): string {
+    if (SIMULATION_GAMES.includes(game.gameType)) return 'checkpoint';
+    if (game.gameType === 'memory_match') return 'pair';
+    if (game.gameType === 'crossword' || game.gameType === 'hangman')
+        return 'word';
+    return 'question';
+}
+
+/** Full-page frame for adding or editing one lesson item. */
+function EditorFrame({
+    title,
+    onBack,
+    children,
+}: {
+    title?: string;
+    onBack: () => void;
+    children: ReactNode;
+}) {
+    return (
+        <div className="flex flex-1 flex-col overflow-y-auto">
+            <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-7">
+                <button
+                    type="button"
+                    onClick={onBack}
+                    className="-ml-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:h-11"
+                >
+                    <ArrowLeft className="size-4" />
+                    Back to lesson
+                </button>
+                {title && (
+                    <h2 className="mt-2 font-display text-2xl leading-tight font-semibold tracking-[-0.02em] text-foreground">
+                        {title}
+                    </h2>
+                )}
+                <div className="mt-4 rounded-3xl border bg-card p-4 shadow-panel sm:p-6">
+                    {children}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+interface AddChoice {
+    label: string;
+    hint: string;
+    icon: LucideIcon;
+    onClick: () => void;
+}
+
+/** Lets the rows inside be dragged into a new order; renders them as-is when `onReorder` is missing. */
+function SortableList({
+    ids,
+    onReorder,
+    children,
+}: {
+    ids: string[];
+    onReorder?: (ids: string[]) => void;
+    children: ReactNode;
+}) {
+    const sensors = useSensors(
+        useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+        useSensor(KeyboardSensor, {
+            coordinateGetter: sortableKeyboardCoordinates,
+        }),
+    );
+    if (!onReorder) {
+        return <>{children}</>;
+    }
+    const handleDragEnd = ({ active, over }: DragEndEvent) => {
+        if (!over || active.id === over.id) {
+            return;
+        }
+        const fromIndex = ids.indexOf(String(active.id));
+        const toIndex = ids.indexOf(String(over.id));
+        if (fromIndex !== -1 && toIndex !== -1) {
+            onReorder(arrayMove(ids, fromIndex, toIndex));
+        }
+    };
+    return (
+        <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handleDragEnd}
+        >
+            <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+                {children}
+            </SortableContext>
+        </DndContext>
+    );
+}
+
+function ItemIcon({
+    className,
+    children,
+}: {
+    className: string;
+    children: ReactNode;
+}) {
+    return (
+        <span
+            aria-hidden
+            className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${className}`}
+        >
+            {children}
+        </span>
+    );
+}
+
+/** A lesson item: the whole row opens the editor; edit and delete show on hover, focus and touch. */
+function EditorRow({
+    id,
+    step,
+    sortable = false,
+    title,
+    meta,
+    icon,
+    trailing,
+    onEdit,
+    onDelete,
+}: {
+    id: string;
+    /** Position in the lesson, from 1. */
+    step: number;
+    /** Show a drag handle; the row must sit inside a SortableList. */
+    sortable?: boolean;
+    title: string;
+    meta: string;
+    icon: ReactNode;
+    trailing?: ReactNode;
+    onEdit: () => void;
+    onDelete: () => void;
+}) {
+    const {
+        attributes,
+        listeners,
+        setNodeRef,
+        setActivatorNodeRef,
+        transform,
+        transition,
+        isDragging,
+    } = useSortable({ id, disabled: !sortable });
+    const action =
+        'relative z-10 flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-11';
+    return (
+        <li
+            ref={setNodeRef}
+            style={{
+                transform: CSS.Translate.toString(transform),
+                transition,
+            }}
+            className={`group relative flex items-center gap-3 px-4 py-2.5 transition-colors focus-within:bg-accent/60 hover:bg-accent/60 sm:px-5 ${sortable ? 'pl-1.5 sm:pl-2.5' : ''} ${isDragging ? 'z-20 bg-card shadow-float ring-1 ring-primary/30' : ''}`}
+        >
+            {sortable && (
+                <button
+                    type="button"
+                    ref={setActivatorNodeRef}
+                    {...attributes}
+                    {...listeners}
+                    aria-label={`Move ${title}`}
+                    className="relative z-10 -mr-1.5 flex h-8 w-6 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:cursor-grabbing pointer-coarse:h-11 pointer-coarse:w-8"
+                >
+                    <GripVertical className="size-4" />
+                </button>
+            )}
+            <span
+                aria-label={`Step ${step}`}
+                className="w-4 shrink-0 text-right text-xs font-semibold text-muted-foreground tabular-nums"
+            >
+                {step}
+            </span>
+            {icon}
+            <div className="min-w-0 flex-1">
+                <button
+                    type="button"
+                    onClick={onEdit}
+                    className="block w-full truncate text-left text-sm font-medium text-foreground after:absolute after:inset-0 focus-visible:outline-none"
+                >
+                    {title}
+                </button>
+                <p className="truncate text-xs text-muted-foreground">{meta}</p>
+            </div>
+            {trailing}
+            <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
+                <button
+                    type="button"
+                    onClick={onEdit}
+                    aria-label={`Edit ${title}`}
+                    className={`${action} hover:bg-background hover:text-foreground`}
+                >
+                    <Pencil className="size-4" />
+                </button>
+                <button
+                    type="button"
+                    onClick={onDelete}
+                    aria-label={`Delete ${title}`}
+                    className={`${action} hover:bg-destructive/10 hover:text-destructive`}
+                >
+                    <Trash2 className="size-4" />
+                </button>
+            </div>
+        </li>
     );
 }

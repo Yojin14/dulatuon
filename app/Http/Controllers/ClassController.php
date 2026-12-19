@@ -8,6 +8,7 @@ use App\Models\Enrollment;
 use App\Models\Submission;
 use App\Support\CourseGates;
 use App\Support\CoursePlacement;
+use App\Support\QuizQuestions;
 use App\Support\StudentProgress;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -325,7 +326,9 @@ class ClassController extends Controller
      */
     private static function withoutAnswerKeys(array $data): array
     {
-        unset($data['correctIndex']);
+        foreach (QuizQuestions::ANSWER_KEYS as $answerKey) {
+            unset($data[$answerKey]);
+        }
 
         foreach ($data as $key => $value) {
             if (is_array($value)) {

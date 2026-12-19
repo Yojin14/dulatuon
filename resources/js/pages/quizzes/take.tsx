@@ -1,4 +1,19 @@
-import { type Quiz } from '@/components/course-player/types';
+import {
+    BLANK_PATTERN,
+    QUESTION_TYPE_META,
+    blankCount,
+    gradeQuestion,
+    isAnswered,
+    normaliseAnswer,
+    questionAnswerCount,
+    questionPoints,
+    questionType,
+} from '@/components/course-player/helpers';
+import {
+    type Quiz,
+    type QuizAnswer,
+    type QuizQuestion,
+} from '@/components/course-player/types';
 import { ProgressRing } from '@/components/game/progress-ring';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,7 +45,7 @@ interface QuizResult {
     attempts: number;
     best: number | null;
     latest: {
-        answers: (number | null)[];
+        answers: QuizAnswer[];
         score: number;
         correct: number;
         total: number;
@@ -47,7 +62,7 @@ interface PageProps {
 
 type Stage = 'loading' | 'intro' | 'question' | 'review' | 'result';
 
-const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 function xsrfToken(): string {
     const token = document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1];
@@ -85,7 +100,7 @@ export default function TakeQuiz() {
         attemptsUrl ? 'loading' : 'intro',
     );
     const [current, setCurrent] = useState(0);
-    const [answers, setAnswers] = useState<(number | null)[]>(() =>
+    const [answers, setAnswers] = useState<QuizAnswer[]>(() =>
         Array(total).fill(null),
     );
     const [result, setResult] = useState<QuizResult | null>(null);
@@ -95,9 +110,11 @@ export default function TakeQuiz() {
     const startedAt = useRef(0);
     const timeUpHandled = useRef(false);
 
-    const answeredCount = answers.filter((a) => a !== null).length;
-    const unanswered = answers
-        .map((a, i) => (a === null ? i : -1))
+    const answeredCount = quiz.questions.filter((q, i) =>
+        isAnswered(q, answers[i] ?? null),
+    ).length;
+    const unanswered = quiz.questions
+        .map((q, i) => (isAnswered(q, answers[i] ?? null) ? -1 : i))
         .filter((i) => i >= 0);
 
     // A student who already took the quiz lands on their result.
@@ -131,7 +148,7 @@ export default function TakeQuiz() {
 
     const start = () => {
         const saved = sessionStorage.getItem(draftKey);
-        const draft = saved ? (JSON.parse(saved) as (number | null)[]) : null;
+        const draft = saved ? (JSON.parse(saved) as QuizAnswer[]) : null;
         setAnswers(
             draft && draft.length === total ? draft : Array(total).fill(null),
         );
@@ -165,17 +182,24 @@ export default function TakeQuiz() {
                 setResult((await res.json()) as QuizResult);
             } else {
                 // Preview: grade here, nothing is saved.
-                const correct = answers.filter(
-                    (a, i) => a === quiz.questions[i].correctIndex,
-                ).length;
+                const correct = quiz.questions.reduce(
+                    (sum, q, i) => sum + gradeQuestion(q, answers[i] ?? null),
+                    0,
+                );
+                const points = quiz.questions.reduce(
+                    (sum, q) => sum + questionPoints(q),
+                    0,
+                );
                 setResult({
                     attempts: 0,
                     best: null,
                     latest: {
                         answers,
                         correct,
-                        total,
-                        score: total ? Math.round((correct / total) * 100) : 0,
+                        total: points,
+                        score: points
+                            ? Math.round((correct / points) * 100)
+                            : 0,
                         attempt: 0,
                     },
                 });
@@ -190,7 +214,7 @@ export default function TakeQuiz() {
         } finally {
             setSubmitting(false);
         }
-    }, [answers, attemptsUrl, draftKey, quiz.questions, total]);
+    }, [answers, attemptsUrl, draftKey, quiz.questions]);
 
     // Countdown; when time runs out the quiz is handed in once, as it stands.
     useEffect(() => {
@@ -213,11 +237,11 @@ export default function TakeQuiz() {
         return () => window.clearTimeout(timer);
     }, [secondsLeft, stage, submit, submitting]);
 
-    const choose = useCallback(
-        (option: number) =>
+    const answer = useCallback(
+        (value: QuizAnswer) =>
             setAnswers((prev) => {
                 const next = [...prev];
-                next[current] = option;
+                next[current] = value;
 
                 return next;
             }),
@@ -234,7 +258,8 @@ export default function TakeQuiz() {
 
     const goPrev = useCallback(() => setCurrent((c) => Math.max(0, c - 1)), []);
 
-    // Keyboard: A-D or 1-4 to answer, arrows to move.
+    // Keyboard: A-D or 1-4 to answer a choice question, arrows to move.
+    // Keys typed into an answer box or picked in a list are left alone.
     useEffect(() => {
         if (stage !== 'question') {
             return;
@@ -243,13 +268,23 @@ export default function TakeQuiz() {
             if (event.metaKey || event.ctrlKey || event.altKey) {
                 return;
             }
-            const options = quiz.questions[current]?.options.length ?? 0;
+            const target = event.target as HTMLElement | null;
+            if (target?.closest('input, textarea, select')) {
+                return;
+            }
+            const question = quiz.questions[current];
+            const isChoice =
+                question !== undefined &&
+                ['multiple_choice', 'true_false'].includes(
+                    questionType(question),
+                );
+            const options = isChoice ? question.options.length : 0;
             const key = event.key.toUpperCase();
             const byLetter = LETTERS.indexOf(key);
             const byNumber = Number.parseInt(key, 10) - 1;
             const pick = byLetter >= 0 ? byLetter : byNumber;
             if (pick >= 0 && pick < options) {
-                choose(pick);
+                answer(pick);
             } else if (event.key === 'ArrowRight') {
                 goNext();
             } else if (event.key === 'ArrowLeft') {
@@ -259,7 +294,7 @@ export default function TakeQuiz() {
         window.addEventListener('keydown', onKey);
 
         return () => window.removeEventListener('keydown', onKey);
-    }, [stage, current, quiz.questions, choose, goNext, goPrev]);
+    }, [stage, current, quiz.questions, answer, goNext, goPrev]);
 
     const lowTime = secondsLeft !== null && secondsLeft <= 60;
 
@@ -344,7 +379,7 @@ export default function TakeQuiz() {
                         quiz={quiz}
                         index={current}
                         answers={answers}
-                        onChoose={choose}
+                        onAnswer={answer}
                         onJump={setCurrent}
                         onPrev={goPrev}
                         onNext={goNext}
@@ -486,15 +521,15 @@ function QuestionStep({
     quiz,
     index,
     answers,
-    onChoose,
+    onAnswer,
     onJump,
     onPrev,
     onNext,
 }: {
     quiz: Quiz;
     index: number;
-    answers: (number | null)[];
-    onChoose: (option: number) => void;
+    answers: QuizAnswer[];
+    onAnswer: (value: QuizAnswer) => void;
     onJump: (index: number) => void;
     onPrev: () => void;
     onNext: () => void;
@@ -502,7 +537,8 @@ function QuestionStep({
     const question = quiz.questions[index];
     const total = quiz.questions.length;
     const isLast = index === total - 1;
-    const picked = answers[index];
+    const answer = answers[index] ?? null;
+    const type = questionType(question);
     const headingRef = useRef<HTMLHeadingElement>(null);
 
     // Move focus to each new question so screen readers announce it.
@@ -515,7 +551,7 @@ function QuestionStep({
             {/* Question navigator */}
             <nav aria-label="Questions" className="flex flex-wrap gap-1.5">
                 {quiz.questions.map((q, i) => {
-                    const answered = answers[i] !== null;
+                    const answered = isAnswered(q, answers[i] ?? null);
                     const active = i === index;
 
                     return (
@@ -547,7 +583,7 @@ function QuestionStep({
                 <p className="text-sm font-bold text-violet-700 dark:text-violet-300">
                     Question {index + 1}{' '}
                     <span className="font-semibold text-muted-foreground">
-                        of {total}
+                        of {total} · {QUESTION_TYPE_META[type].label}
                     </span>
                 </p>
                 <h2
@@ -558,52 +594,48 @@ function QuestionStep({
                     {question.question}
                 </h2>
 
-                <div
-                    role="radiogroup"
-                    aria-label={`Answers for question ${index + 1}`}
-                    className="mt-6 grid gap-3"
-                >
-                    {question.options.map((option, j) => {
-                        const selected = picked === j;
-
-                        return (
-                            <button
-                                key={j}
-                                type="button"
-                                role="radio"
-                                aria-checked={selected}
-                                onClick={() => onChoose(j)}
-                                className={cn(
-                                    'flex min-h-14 w-full cursor-pointer items-center gap-4 rounded-2xl border-2 px-4 py-3 text-left text-base font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:outline-none',
-                                    selected
-                                        ? 'border-violet-600 bg-violet-50 text-violet-950 dark:border-violet-400 dark:bg-violet-500/15 dark:text-violet-50'
-                                        : 'border-border bg-card text-foreground hover:border-violet-400 hover:bg-violet-50/60 dark:hover:bg-violet-500/10',
-                                )}
-                            >
-                                <span
-                                    aria-hidden
-                                    className={cn(
-                                        'grid size-9 shrink-0 place-items-center rounded-xl text-sm font-extrabold transition-colors duration-150',
-                                        selected
-                                            ? 'bg-violet-600 text-white'
-                                            : 'bg-muted text-muted-foreground',
-                                    )}
-                                >
-                                    {LETTERS[j]}
-                                </span>
-                                <span className="min-w-0 flex-1 leading-snug">
-                                    {option}
-                                </span>
-                                {selected && (
-                                    <CheckCircle2
-                                        aria-hidden
-                                        className="size-5 shrink-0 text-violet-600 dark:text-violet-300"
-                                    />
-                                )}
-                            </button>
-                        );
-                    })}
-                </div>
+                {type === 'identification' ? (
+                    <IdentificationAnswer
+                        key={question.id}
+                        index={index}
+                        value={typeof answer === 'string' ? answer : ''}
+                        onChange={onAnswer}
+                        onSubmit={onNext}
+                    />
+                ) : type === 'matching' ? (
+                    <MatchingAnswer
+                        question={question}
+                        index={index}
+                        picks={
+                            Array.isArray(answer)
+                                ? answer.map((pick) =>
+                                      typeof pick === 'number' ? pick : null,
+                                  )
+                                : []
+                        }
+                        onChange={onAnswer}
+                    />
+                ) : type === 'fill_blank' ? (
+                    <FillBlankAnswer
+                        question={question}
+                        index={index}
+                        typed={
+                            Array.isArray(answer)
+                                ? answer.map((text) =>
+                                      typeof text === 'string' ? text : '',
+                                  )
+                                : []
+                        }
+                        onChange={onAnswer}
+                    />
+                ) : (
+                    <ChoiceAnswer
+                        question={question}
+                        index={index}
+                        picked={typeof answer === 'number' ? answer : null}
+                        onChange={onAnswer}
+                    />
+                )}
             </section>
 
             {/* Step controls */}
@@ -619,8 +651,12 @@ function QuestionStep({
                     <span className="hidden sm:inline">Previous</span>
                 </Button>
                 <p className="flex-1 text-center text-sm text-muted-foreground">
-                    {answers.filter((a) => a !== null).length} of {total}{' '}
-                    answered
+                    {
+                        quiz.questions.filter((q, i) =>
+                            isAnswered(q, answers[i] ?? null),
+                        ).length
+                    }{' '}
+                    of {total} answered
                 </p>
                 <Button
                     size="lg"
@@ -629,14 +665,407 @@ function QuestionStep({
                 >
                     {isLast
                         ? 'Review answers'
-                        : picked === null
-                          ? 'Skip'
-                          : 'Next'}
+                        : isAnswered(question, answer)
+                          ? 'Next'
+                          : 'Skip'}
                     <ArrowRight />
                 </Button>
             </div>
         </div>
     );
+}
+
+/** Multiple choice and true or false: one lettered tile per choice. */
+function ChoiceAnswer({
+    question,
+    index,
+    picked,
+    onChange,
+}: {
+    question: QuizQuestion;
+    index: number;
+    picked: number | null;
+    onChange: (value: number) => void;
+}) {
+    return (
+        <div
+            role="radiogroup"
+            aria-label={`Answers for question ${index + 1}`}
+            className={cn(
+                'mt-6 grid gap-3',
+                questionType(question) === 'true_false' && 'sm:grid-cols-2',
+            )}
+        >
+            {question.options.map((option, j) => {
+                const selected = picked === j;
+
+                return (
+                    <button
+                        key={j}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => onChange(j)}
+                        className={cn(
+                            'flex min-h-14 w-full cursor-pointer items-center gap-4 rounded-2xl border-2 px-4 py-3 text-left text-base font-semibold transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:outline-none',
+                            selected
+                                ? 'border-violet-600 bg-violet-50 text-violet-950 dark:border-violet-400 dark:bg-violet-500/15 dark:text-violet-50'
+                                : 'border-border bg-card text-foreground hover:border-violet-400 hover:bg-violet-50/60 dark:hover:bg-violet-500/10',
+                        )}
+                    >
+                        <span
+                            aria-hidden
+                            className={cn(
+                                'grid size-9 shrink-0 place-items-center rounded-xl text-sm font-extrabold transition-colors duration-150',
+                                selected
+                                    ? 'bg-violet-600 text-white'
+                                    : 'bg-muted text-muted-foreground',
+                            )}
+                        >
+                            {LETTERS[j]}
+                        </span>
+                        <span className="min-w-0 flex-1 leading-snug">
+                            {option}
+                        </span>
+                        {selected && (
+                            <CheckCircle2
+                                aria-hidden
+                                className="size-5 shrink-0 text-violet-600 dark:text-violet-300"
+                            />
+                        )}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
+
+/** Identification: the student types the term. Enter moves on. */
+function IdentificationAnswer({
+    index,
+    value,
+    onChange,
+    onSubmit,
+}: {
+    index: number;
+    value: string;
+    onChange: (value: string) => void;
+    onSubmit: () => void;
+}) {
+    const id = `answer-${index}`;
+
+    return (
+        <div className="mt-6">
+            <label
+                htmlFor={id}
+                className="text-sm font-semibold text-muted-foreground"
+            >
+                Your answer
+            </label>
+            <input
+                id={id}
+                type="text"
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                        event.preventDefault();
+                        onSubmit();
+                    }
+                }}
+                maxLength={255}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                placeholder="Type the term"
+                className="mt-2 h-14 w-full rounded-2xl border-2 border-border bg-card px-4 text-lg font-semibold text-foreground transition-colors placeholder:font-normal placeholder:text-muted-foreground focus:border-violet-600 focus:ring-4 focus:ring-violet-500/15 focus:outline-none dark:focus:border-violet-400"
+            />
+            <p className="mt-2 text-xs text-muted-foreground">
+                Spelling counts. Capital letters do not. Press Enter for the
+                next question.
+            </p>
+        </div>
+    );
+}
+
+/** Matching type: pick a Column B letter for every Column A item. */
+function MatchingAnswer({
+    question,
+    index,
+    picks,
+    onChange,
+}: {
+    question: QuizQuestion;
+    index: number;
+    picks: (number | null)[];
+    onChange: (value: (number | null)[]) => void;
+}) {
+    const prompts = question.prompts ?? [];
+    const current = prompts.map((_, i) => picks[i] ?? null);
+
+    return (
+        <div className="mt-6 grid gap-5 md:grid-cols-[minmax(0,1fr)_14rem]">
+            <aside
+                aria-label="Column B choices"
+                className="h-fit rounded-2xl bg-muted/60 p-4 md:sticky md:top-24 md:order-2"
+            >
+                <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                    Column B
+                </p>
+                <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm md:grid-cols-1">
+                    {question.options.map((term, j) => (
+                        <li
+                            key={j}
+                            className={cn(
+                                'flex gap-1.5',
+                                current.includes(j) && 'text-muted-foreground',
+                            )}
+                        >
+                            <span className="font-extrabold text-violet-700 dark:text-violet-300">
+                                {LETTERS[j]}.
+                            </span>
+                            <span>{term}</span>
+                        </li>
+                    ))}
+                </ul>
+                <p className="mt-3 text-xs text-muted-foreground">
+                    Use each choice once at most. Some are not used.
+                </p>
+            </aside>
+
+            <ol
+                aria-label={`Column A for question ${index + 1}`}
+                className="space-y-2.5 md:order-1"
+            >
+                {prompts.map((prompt, i) => {
+                    const pick = current[i];
+                    const selectId = `match-${index}-${i}`;
+
+                    return (
+                        <li
+                            key={i}
+                            className={cn(
+                                'flex flex-col gap-2 rounded-2xl border-2 p-3 transition-colors sm:flex-row sm:items-center',
+                                pick === null
+                                    ? 'border-border'
+                                    : 'border-violet-300 bg-violet-50/50 dark:border-violet-500/40 dark:bg-violet-500/10',
+                            )}
+                        >
+                            <label
+                                htmlFor={selectId}
+                                className="min-w-0 flex-1 text-base leading-snug font-semibold text-foreground"
+                            >
+                                <span className="text-muted-foreground tabular-nums">
+                                    {i + 1}.
+                                </span>{' '}
+                                {prompt}
+                            </label>
+                            <select
+                                id={selectId}
+                                value={pick ?? ''}
+                                onChange={(event) => {
+                                    const next = [...current];
+                                    next[i] =
+                                        event.target.value === ''
+                                            ? null
+                                            : Number(event.target.value);
+                                    onChange(next);
+                                }}
+                                className="h-11 w-full shrink-0 cursor-pointer rounded-xl border-2 border-border bg-card px-3 text-sm font-semibold text-foreground focus:border-violet-600 focus:ring-4 focus:ring-violet-500/15 focus:outline-none sm:w-52 dark:focus:border-violet-400"
+                            >
+                                <option value="">Choose a letter</option>
+                                {question.options.map((term, j) => (
+                                    <option key={j} value={j}>
+                                        {LETTERS[j]}. {term}
+                                        {j !== pick && current.includes(j)
+                                            ? ' (used)'
+                                            : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </li>
+                    );
+                })}
+            </ol>
+        </div>
+    );
+}
+
+/**
+ * Fill in the blank: the passage with a text box in each blank. Tapping a word
+ * bank term fills the blank last focused, or the first empty one.
+ */
+function FillBlankAnswer({
+    question,
+    index,
+    typed,
+    onChange,
+}: {
+    question: QuizQuestion;
+    index: number;
+    typed: string[];
+    onChange: (value: string[]) => void;
+}) {
+    const passage = question.passage ?? '';
+    const count = blankCount(passage);
+    const current = Array.from({ length: count }, (_, i) => typed[i] ?? '');
+    const focused = useRef<number | null>(null);
+    const inputs = useRef<(HTMLInputElement | null)[]>([]);
+    const wordBank = question.wordBank ?? [];
+    const used = new Set(
+        current.filter(Boolean).map((text) => normaliseAnswer(text)),
+    );
+
+    const fill = (i: number, text: string) => {
+        const next = [...current];
+        next[i] = text;
+        onChange(next);
+    };
+
+    const placeTerm = (term: string) => {
+        const target =
+            focused.current !== null && current[focused.current] === ''
+                ? focused.current
+                : current.findIndex((text) => text === '');
+        const slot = target === -1 ? (focused.current ?? 0) : target;
+        fill(slot, term);
+        const following = current.findIndex(
+            (text, i) => i > slot && text === '',
+        );
+        inputs.current[following === -1 ? slot : following]?.focus();
+    };
+
+    let blank = 0;
+
+    return (
+        <div className="mt-6 space-y-5">
+            {wordBank.length > 0 && (
+                <div
+                    aria-label="Word bank"
+                    className="rounded-2xl bg-muted/60 p-4"
+                >
+                    <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
+                        Word bank
+                    </p>
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                        {wordBank.map((term) => {
+                            const isUsed = used.has(normaliseAnswer(term));
+                            return (
+                                <li key={term}>
+                                    <button
+                                        type="button"
+                                        onMouseDown={(event) =>
+                                            event.preventDefault()
+                                        }
+                                        onClick={() => placeTerm(term)}
+                                        className={cn(
+                                            'min-h-9 cursor-pointer rounded-full px-3.5 text-sm font-semibold transition-colors focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:outline-none pointer-coarse:min-h-11',
+                                            isUsed
+                                                ? 'bg-card text-muted-foreground line-through decoration-muted-foreground/50 ring-1 ring-border'
+                                                : 'bg-card text-foreground ring-1 ring-violet-300 hover:bg-violet-50 dark:ring-violet-500/40 dark:hover:bg-violet-500/10',
+                                        )}
+                                    >
+                                        {term}
+                                    </button>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    <p className="mt-2.5 text-xs text-muted-foreground">
+                        Tap a term to put it in the selected blank, or type it.
+                    </p>
+                </div>
+            )}
+
+            <div className="space-y-3 text-base leading-[2.6] text-foreground sm:text-lg">
+                {passage.split('\n').map((line, lineIndex) => {
+                    const parts = line.split(BLANK_PATTERN);
+                    return (
+                        <p key={lineIndex}>
+                            {parts.map((part, partIndex) => {
+                                if (partIndex === parts.length - 1) {
+                                    return <span key={partIndex}>{part}</span>;
+                                }
+                                const i = blank++;
+                                return (
+                                    <span key={partIndex}>
+                                        {part}
+                                        <input
+                                            ref={(el) => {
+                                                inputs.current[i] = el;
+                                            }}
+                                            type="text"
+                                            value={current[i]}
+                                            onFocus={() => {
+                                                focused.current = i;
+                                            }}
+                                            onChange={(event) =>
+                                                fill(i, event.target.value)
+                                            }
+                                            maxLength={255}
+                                            autoComplete="off"
+                                            spellCheck={false}
+                                            aria-label={`Question ${index + 1}, blank ${i + 1}`}
+                                            placeholder={`${i + 1}`}
+                                            className={cn(
+                                                'mx-1 inline-block h-10 w-44 max-w-full rounded-xl border-2 bg-card px-3 align-middle text-base font-semibold text-foreground transition-colors placeholder:text-center placeholder:text-muted-foreground/70 focus:border-violet-600 focus:ring-4 focus:ring-violet-500/15 focus:outline-none dark:focus:border-violet-400',
+                                                current[i].trim()
+                                                    ? 'border-violet-300 dark:border-violet-500/40'
+                                                    : 'border-dashed border-border',
+                                            )}
+                                        />
+                                    </span>
+                                );
+                            })}
+                        </p>
+                    );
+                })}
+            </div>
+            <p className="text-xs text-muted-foreground">
+                Spelling counts. Capital letters do not.
+            </p>
+        </div>
+    );
+}
+
+/** What the review list shows for an answer. */
+function answerBadge(
+    question: QuizQuestion,
+    answer: QuizAnswer,
+): { text: string; label: string } {
+    const type = questionType(question);
+    const of = questionAnswerCount(question);
+    const verb = type === 'fill_blank' ? 'filled' : 'matched';
+    if (!isAnswered(question, answer)) {
+        if (
+            (type === 'matching' || type === 'fill_blank') &&
+            Array.isArray(answer)
+        ) {
+            const filled = answer.filter((part) =>
+                typeof part === 'string' ? part.trim() !== '' : part !== null,
+            ).length;
+            if (filled > 0) {
+                return {
+                    text: `${filled}/${of}`,
+                    label: `${filled} of ${of} ${verb}`,
+                };
+            }
+        }
+        return { text: '–', label: 'Not answered' };
+    }
+    if (type === 'matching' || type === 'fill_blank') {
+        return { text: `${of}/${of}`, label: `All ${verb}` };
+    }
+    if (type === 'identification') {
+        return { text: 'Aa', label: `Typed ${String(answer)}` };
+    }
+    if (type === 'true_false') {
+        return answer === 0
+            ? { text: 'T', label: 'True' }
+            : { text: 'F', label: 'False' };
+    }
+    const letter = LETTERS[answer as number];
+    return { text: letter, label: `Answer ${letter}` };
 }
 
 function Review({
@@ -649,7 +1078,7 @@ function Review({
     onSubmit,
 }: {
     quiz: Quiz;
-    answers: (number | null)[];
+    answers: QuizAnswer[];
     unanswered: number[];
     submitting: boolean;
     error: string | null;
@@ -692,7 +1121,9 @@ function Review({
 
             <ol className="grid gap-2 sm:grid-cols-2">
                 {quiz.questions.map((q, i) => {
-                    const answer = answers[i];
+                    const answer = answers[i] ?? null;
+                    const done = isAnswered(q, answer);
+                    const badge = answerBadge(q, answer);
 
                     return (
                         <li key={q.id}>
@@ -701,7 +1132,7 @@ function Review({
                                 onClick={() => onEdit(i)}
                                 className={cn(
                                     'flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-left transition-colors duration-150 hover:border-violet-400 focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:outline-none',
-                                    answer === null &&
+                                    !done &&
                                         'border-amber-300 dark:border-amber-500/40',
                                 )}
                             >
@@ -713,18 +1144,14 @@ function Review({
                                 </span>
                                 <span
                                     className={cn(
-                                        'grid size-8 shrink-0 place-items-center rounded-lg text-sm font-extrabold',
-                                        answer === null
-                                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
-                                            : 'bg-violet-600 text-white',
+                                        'grid h-8 min-w-8 shrink-0 place-items-center rounded-lg px-1.5 text-sm font-extrabold tabular-nums',
+                                        done
+                                            ? 'bg-violet-600 text-white'
+                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200',
                                     )}
-                                    aria-label={
-                                        answer === null
-                                            ? 'Not answered'
-                                            : `Answer ${LETTERS[answer]}`
-                                    }
+                                    aria-label={badge.label}
                                 >
-                                    {answer === null ? '–' : LETTERS[answer]}
+                                    {badge.text}
                                 </span>
                             </button>
                         </li>

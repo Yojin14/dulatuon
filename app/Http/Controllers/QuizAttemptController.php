@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreQuizAttemptRequest;
 use App\Models\Enrollment;
+use App\Models\Question;
 use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Support\CourseGates;
+use App\Support\QuizQuestions;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,19 +38,20 @@ class QuizAttemptController extends Controller
         $userId = $request->user()->id;
 
         DB::transaction(function () use ($quiz, $questions, $answers, $userId, $request): void {
-            $correct = 0;
+            $earned = 0;
+            $possible = 0;
             $rows = [];
             foreach ($questions as $index => $question) {
-                $choice = $answers[$index] ?? null;
-                $option = $choice === null ? null : $question->options->values()->get($choice);
-                $isCorrect = (bool) $option?->is_correct;
-                $correct += $isCorrect ? 1 : 0;
+                $graded = QuizQuestions::grade($question, $answers[$index] ?? null);
+                $earned += $graded['earned'];
+                $possible += $graded['total'];
                 $rows[] = [
                     'quiz_id' => $quiz->id,
                     'question_id' => $question->id,
-                    'question_option_id' => $option?->id,
-                    'is_correct' => $isCorrect,
-                    'points_earned' => $isCorrect ? 1 : 0,
+                    'question_option_id' => $graded['optionId'],
+                    'user_answer' => $graded['userAnswer'],
+                    'is_correct' => $graded['earned'] === $graded['total'],
+                    'points_earned' => $graded['earned'],
                 ];
             }
 
@@ -56,7 +59,7 @@ class QuizAttemptController extends Controller
                 'quiz_id' => $quiz->id,
                 'user_id' => $userId,
                 'attempt_number' => (int) QuizAttempt::where('quiz_id', $quiz->id)->where('user_id', $userId)->max('attempt_number') + 1,
-                'score' => $questions->isEmpty() ? 0 : round($correct / $questions->count() * 100, 2),
+                'score' => $possible === 0 ? 0 : round($earned / $possible * 100, 2),
                 'time_spent' => $request->validated('timeSpent'),
                 'status' => 'submitted',
                 'started_at' => now()->subSeconds((int) $request->validated('timeSpent', 0)),
@@ -79,7 +82,7 @@ class QuizAttemptController extends Controller
     }
 
     /**
-     * @return array{attempts: int, best: int|null, latest: array{answers: list<int|null>, score: int, correct: int, total: int, attempt: int, completedAt: string|null}|null}
+     * @return array{attempts: int, best: int|null, latest: array{answers: list<int|string|array<int, int|null>|null>, score: int, correct: int, total: int, attempt: int, completedAt: string|null}|null}
      */
     private function summary(Quiz $quiz, int $userId): array
     {
@@ -90,13 +93,12 @@ class QuizAttemptController extends Controller
             return ['attempts' => 0, 'best' => null, 'latest' => null];
         }
 
-        $questions = $quiz->questions()->with('options:id,question_id,order')->get(['id', 'quiz_id', 'order']);
+        $questions = $quiz->questions()->with('options')->get();
         $byQuestion = $latest->answers->keyBy('question_id');
-        $choices = $questions->map(function ($question) use ($byQuestion) {
-            $optionId = $byQuestion->get($question->id)?->question_option_id;
-            $index = $optionId === null ? false : $question->options->values()->search(fn ($option) => $option->id === $optionId);
+        $choices = $questions->map(function (Question $question) use ($byQuestion) {
+            $saved = $byQuestion->get($question->id);
 
-            return $index === false ? null : $index;
+            return QuizQuestions::restore($question, $saved?->question_option_id, $saved?->user_answer);
         })->values()->all();
 
         return [
@@ -105,8 +107,8 @@ class QuizAttemptController extends Controller
             'latest' => [
                 'answers' => $choices,
                 'score' => (int) round($latest->score),
-                'correct' => $latest->answers->where('is_correct', true)->count(),
-                'total' => $questions->count(),
+                'correct' => (int) $latest->answers->sum('points_earned'),
+                'total' => $questions->sum(fn (Question $question) => QuizQuestions::possiblePoints($question)),
                 'attempt' => $latest->attempt_number,
                 'completedAt' => $latest->completed_at?->toIso8601String(),
             ],

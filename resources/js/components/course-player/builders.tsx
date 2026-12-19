@@ -1,4 +1,5 @@
 import {
+    BLANK_PATTERN,
     DIFFICULTIES,
     DIFFICULTY_META,
     DifficultyBadge,
@@ -6,9 +7,15 @@ import {
     GAME_ITEM_LABELS,
     GAME_TYPE_DIFFICULTY,
     GAME_TYPE_META,
+    QUESTION_TYPES,
+    QUESTION_TYPE_META,
     SIMULATION_GAMES,
     SIMULATION_NOTES,
+    blankCount,
     capiFormProgress,
+    pointsEach,
+    questionPoints,
+    questionType,
     uid,
 } from '@/components/course-player/helpers';
 import {
@@ -21,6 +28,7 @@ import {
     type GameItem,
     type GameType,
     type Meeting,
+    type QuestionType,
     type Quiz,
     type QuizQuestion,
 } from '@/components/course-player/types';
@@ -59,9 +67,11 @@ import {
     CheckCircle2,
     ChevronDown,
     ChevronRight,
+    ClipboardCheck,
     ClipboardList,
     File,
     FileText,
+    Flag,
     Globe,
     Heart,
     History,
@@ -497,24 +507,146 @@ export interface QuizBuilderProps {
     onSave: (quiz: Quiz) => void;
     onCancel: () => void;
 }
+
+interface MatchPair {
+    prompt: string;
+    term: string;
+}
+
+const CHOICE_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/**
+ * A builder's unsaved work, kept in the browser only while it differs from
+ * the saved version. A draft made from an older saved version is dropped, so
+ * it can never hide newer saved work.
+ */
+function readBuilderDraft<T>(key: string, saved: T): T | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) return null;
+        const draft = JSON.parse(raw) as { basis?: string; value?: string };
+        if (draft.basis !== JSON.stringify(saved) || !draft.value) {
+            window.localStorage.removeItem(key);
+            return null;
+        }
+        return JSON.parse(draft.value) as T;
+    } catch {
+        return null;
+    }
+}
+
+function useBuilderDraft<T>(key: string, saved: T, current: T) {
+    const basis = JSON.stringify(saved);
+    const value = JSON.stringify(current);
+    useEffect(() => {
+        try {
+            if (value === basis) {
+                window.localStorage.removeItem(key);
+            } else {
+                window.localStorage.setItem(
+                    key,
+                    JSON.stringify({ basis, value }),
+                );
+            }
+        } catch {
+            /* storage full or blocked */
+        }
+    }, [key, basis, value]);
+}
+
+/** A fill in the blank passage with each blank's answer shown in place, for the teacher preview. */
+function FilledPassage({
+    passage,
+    answers,
+}: {
+    passage: string;
+    answers: string[];
+}) {
+    let blank = 0;
+    return (
+        <div className="space-y-2 leading-relaxed">
+            {passage.split('\n').map((line, lineIndex) => {
+                const parts = line.split(BLANK_PATTERN);
+                return (
+                    <p key={lineIndex}>
+                        {parts.map((part, k) => {
+                            if (k === parts.length - 1) {
+                                return <span key={k}>{part}</span>;
+                            }
+                            const i = blank++;
+                            const answer = answers[i];
+                            return (
+                                <span key={k}>
+                                    {part}
+                                    <span
+                                        className={`mx-0.5 inline-block min-w-16 border-b-2 px-1 text-center font-bold ${answer ? 'border-emerald-400 text-emerald-700 dark:text-emerald-400' : 'border-border text-muted-foreground'}`}
+                                    >
+                                        {answer || i + 1}
+                                    </span>
+                                </span>
+                            );
+                        })}
+                    </p>
+                );
+            })}
+        </div>
+    );
+}
+
+/** A matching question's Column B: every pair's term plus the extras, A to Z. */
+function matchingColumns(pairs: MatchPair[], extras: string[]) {
+    const options = [
+        ...pairs.map((p) => p.term.trim()),
+        ...extras.map((e) => e.trim()),
+    ]
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
+    return {
+        prompts: pairs.map((p) => p.prompt.trim()),
+        options,
+        matchKey: pairs.map((p) => options.indexOf(p.term.trim())),
+    };
+}
+
+/** One line of what a question's answer key is, for the question list. */
+function answerSummary(q: QuizQuestion): string {
+    const type = questionType(q);
+    if (type === 'identification') {
+        return (q.acceptedAnswers ?? []).join(' / ');
+    }
+    if (type === 'matching') {
+        const pairs = q.prompts?.length ?? 0;
+        const extras = q.options.length - pairs;
+        return `${pairs} ${pairs === 1 ? 'pair' : 'pairs'}${extras > 0 ? ` · ${extras} extra ${extras === 1 ? 'choice' : 'choices'}` : ''}`;
+    }
+    if (type === 'fill_blank') {
+        return (q.blankAnswers ?? []).map((a) => a[0]).join(' · ');
+    }
+    return q.options[q.correctIndex] ?? '';
+}
+
+/** "A / B" as typed in a blank's answer box, as a list of accepted answers. */
+function splitAccepted(text: string): string[] {
+    return [
+        ...new Set(
+            text
+                .split('/')
+                .map((a) => a.trim())
+                .filter(Boolean),
+        ),
+    ];
+}
+
 export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
     const isEdit = !!initial;
     const draftKey = `dulatuon:quizDraft:${initial?.id ?? 'new'}`;
-    const cached = (() => {
-        if (typeof window === 'undefined') return null;
-        try {
-            const raw = window.localStorage.getItem(draftKey);
-            return raw
-                ? (JSON.parse(raw) as {
-                      title?: string;
-                      description?: string;
-                      questions?: QuizQuestion[];
-                  })
-                : null;
-        } catch {
-            return null;
-        }
-    })();
+    const saved = {
+        title: initial?.title ?? '',
+        description: initial?.description ?? '',
+        questions: initial?.questions ?? [],
+    };
+    const [cached] = useState(() => readBuilderDraft(draftKey, saved));
     const [title, setTitle] = useState(cached?.title ?? initial?.title ?? '');
     const [description, setDescription] = useState(
         cached?.description ?? initial?.description ?? '',
@@ -524,25 +656,23 @@ export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
     );
     const [showQForm, setShowQForm] = useState(false);
     const [editingQ, setEditingQ] = useState<QuizQuestion | null>(null);
+    const [qType, setQType] = useState<QuestionType>('multiple_choice');
     const [qText, setQText] = useState('');
     const [opts, setOpts] = useState(['', '', '', '']);
     const [correctIdx, setCorrectIdx] = useState(0);
+    const [accepted, setAccepted] = useState<string[]>(['']);
+    const [pairs, setPairs] = useState<MatchPair[]>([
+        { prompt: '', term: '' },
+        { prompt: '', term: '' },
+    ]);
+    const [extras, setExtras] = useState<string[]>([]);
+    const [passage, setPassage] = useState('');
+    const [blankAns, setBlankAns] = useState<string[]>([]);
+    const [wordBankText, setWordBankText] = useState('');
+    const [pointsEachValue, setPointsEachValue] = useState(1);
+    const passageRef = useRef<HTMLTextAreaElement>(null);
 
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        if (!title && !description && questions.length === 0) {
-            window.localStorage.removeItem(draftKey);
-            return;
-        }
-        try {
-            window.localStorage.setItem(
-                draftKey,
-                JSON.stringify({ title, description, questions }),
-            );
-        } catch {
-            /* quota */
-        }
-    }, [draftKey, title, description, questions]);
+    useBuilderDraft(draftKey, saved, { title, description, questions });
 
     const clearDraft = () => {
         try {
@@ -552,29 +682,167 @@ export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
         }
     };
 
-    const openNewQ = () => {
-        setEditingQ(null);
+    const resetForm = (type: QuestionType) => {
+        setQType(type);
         setQText('');
         setOpts(['', '', '', '']);
         setCorrectIdx(0);
+        setAccepted(['']);
+        setPairs([
+            { prompt: '', term: '' },
+            { prompt: '', term: '' },
+        ]);
+        setExtras([]);
+        setPassage('');
+        setBlankAns([]);
+        setWordBankText('');
+    };
+    const openNewQ = () => {
+        setEditingQ(null);
+        // Teachers usually write several questions of one type, and points, in a row.
+        const last = questions[questions.length - 1];
+        resetForm(last ? questionType(last) : 'multiple_choice');
+        setPointsEachValue(last ? pointsEach(last) : 1);
         setShowQForm(true);
     };
     const openEditQ = (q: QuizQuestion) => {
+        const type = questionType(q);
         setEditingQ(q);
+        resetForm(type);
         setQText(q.question);
-        setOpts([...q.options]);
-        setCorrectIdx(q.correctIndex);
+        setPointsEachValue(pointsEach(q));
+        if (type === 'multiple_choice') {
+            setOpts([...q.options, '', '', '', ''].slice(0, 4));
+            setCorrectIdx(q.correctIndex);
+        } else if (type === 'true_false') {
+            setCorrectIdx(q.correctIndex);
+        } else if (type === 'identification') {
+            setAccepted(
+                q.acceptedAnswers?.length ? [...q.acceptedAnswers] : [''],
+            );
+        } else if (type === 'fill_blank') {
+            setPassage(q.passage ?? '');
+            setBlankAns((q.blankAnswers ?? []).map((a) => a.join(' / ')));
+            setWordBankText((q.wordBank ?? []).join('\n'));
+        } else {
+            const key = q.matchKey ?? [];
+            setPairs(
+                (q.prompts ?? []).map((prompt, i) => ({
+                    prompt,
+                    term: q.options[key[i]] ?? '',
+                })),
+            );
+            setExtras(q.options.filter((_, j) => !key.includes(j)));
+        }
         setShowQForm(true);
     };
 
+    const matchingTerms = [
+        ...pairs.map((p) => p.term.trim().toLowerCase()),
+        ...extras.map((e) => e.trim().toLowerCase()).filter(Boolean),
+    ];
+    const duplicateTerm = matchingTerms.find(
+        (term, i) => term !== '' && matchingTerms.indexOf(term) !== i,
+    );
+    const formError: string | null =
+        qType === 'matching' && duplicateTerm
+            ? `“${duplicateTerm}” is in Column B twice. Each choice must be different.`
+            : null;
+
+    const blanks = blankCount(passage);
+    const blankValues = Array.from(
+        { length: blanks },
+        (_, i) => blankAns[i] ?? '',
+    );
+    const wordBank = [
+        ...new Set(
+            wordBankText
+                .split('\n')
+                .map((w) => w.trim())
+                .filter(Boolean),
+        ),
+    ];
+    const insertBlank = () => {
+        const el = passageRef.current;
+        const at = el?.selectionStart ?? passage.length;
+        const end = el?.selectionEnd ?? at;
+        const before = passage.slice(0, at);
+        const insert = `${before && !before.endsWith(' ') ? ' ' : ''}___ `;
+        setPassage(before + insert + passage.slice(end));
+        requestAnimationFrame(() => {
+            el?.focus();
+            el?.setSelectionRange(at + insert.length, at + insert.length);
+        });
+    };
+
+    const canSaveQuestion =
+        qText.trim() !== '' &&
+        formError === null &&
+        (qType === 'multiple_choice'
+            ? opts.every((o) => o.trim() !== '')
+            : qType === 'true_false'
+              ? true
+              : qType === 'identification'
+                ? accepted.some((a) => a.trim() !== '')
+                : qType === 'fill_blank'
+                  ? blanks > 0 &&
+                    blanks <= 30 &&
+                    blankValues.every((v) => splitAccepted(v).length > 0)
+                  : pairs.length > 0 &&
+                    pairs.every(
+                        (p) => p.prompt.trim() !== '' && p.term.trim() !== '',
+                    ));
+
     const saveQuestion = () => {
-        if (!qText.trim() || opts.some((o) => !o.trim())) return;
-        const updated: QuizQuestion = {
+        if (!canSaveQuestion) return;
+        const base = {
             id: editingQ?.id ?? uid(),
             question: qText.trim(),
-            options: opts.map((o) => o.trim()),
-            correctIndex: correctIdx,
+            pointsEach: Math.min(100, Math.max(1, pointsEachValue || 1)),
         };
+        let updated: QuizQuestion;
+        if (qType === 'multiple_choice') {
+            updated = {
+                ...base,
+                type: qType,
+                options: opts.map((o) => o.trim()),
+                correctIndex: correctIdx,
+            };
+        } else if (qType === 'true_false') {
+            updated = {
+                ...base,
+                type: qType,
+                options: ['True', 'False'],
+                correctIndex: correctIdx,
+            };
+        } else if (qType === 'identification') {
+            updated = {
+                ...base,
+                type: qType,
+                options: [],
+                correctIndex: 0,
+                acceptedAnswers: [
+                    ...new Set(accepted.map((a) => a.trim()).filter(Boolean)),
+                ],
+            };
+        } else if (qType === 'fill_blank') {
+            updated = {
+                ...base,
+                type: qType,
+                options: [],
+                correctIndex: 0,
+                passage: passage.trim(),
+                wordBank,
+                blankAnswers: blankValues.map(splitAccepted),
+            };
+        } else {
+            updated = {
+                ...base,
+                type: qType,
+                correctIndex: 0,
+                ...matchingColumns(pairs, extras),
+            };
+        }
         setQuestions((prev) =>
             editingQ
                 ? prev.map((q) => (q.id === editingQ.id ? updated : q))
@@ -583,8 +851,11 @@ export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
         setShowQForm(false);
     };
 
-    const canSaveQuestion =
-        qText.trim() !== '' && opts.every((o) => o.trim() !== '');
+    const totalPoints = questions.reduce(
+        (sum, q) => sum + questionPoints(q),
+        0,
+    );
+    const preview = matchingColumns(pairs, extras);
 
     return (
         <div className="space-y-5">
@@ -617,12 +888,19 @@ export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
                                 {i + 1}
                             </span>
                             <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-muted-foreground">
+                                    {QUESTION_TYPE_META[questionType(q)].label}
+                                    {questionPoints(q) > 1 &&
+                                        ` · ${questionPoints(q)} points`}
+                                </p>
                                 <p className="line-clamp-2 font-bold text-foreground">
                                     {q.question}
                                 </p>
-                                <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
-                                    <CheckCircle className="size-3.5" />
-                                    {q.options[q.correctIndex]}
+                                <p className="mt-1 inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                    <CheckCircle className="size-3.5 shrink-0" />
+                                    <span className="truncate">
+                                        {answerSummary(q)}
+                                    </span>
                                 </p>
                             </div>
                             <div className="flex shrink-0 gap-1 transition lg:opacity-0 lg:group-focus-within:opacity-100 lg:group-hover:opacity-100">
@@ -658,106 +936,758 @@ export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
             {showQForm ? (
                 <section
                     aria-label={editingQ ? 'Edit question' : 'New question'}
-                    className="grid gap-4 rounded-3xl border-2 border-violet-200 bg-violet-50/40 p-4 sm:p-5 xl:grid-cols-2 dark:border-violet-500/30 dark:bg-violet-500/5"
+                    className="@container rounded-3xl border-2 border-violet-200 bg-violet-50/40 p-4 sm:p-5 dark:border-violet-500/30 dark:bg-violet-500/5"
                 >
-                    <div className="space-y-3">
-                        <p className="text-sm font-bold text-primary">
-                            {editingQ
-                                ? 'Edit question'
-                                : `Question ${questions.length + 1}`}
-                        </p>
-                        <Textarea
-                            placeholder="Type the question"
-                            aria-label="Question text"
-                            value={qText}
-                            onChange={(e) => setQText(e.target.value)}
-                            rows={2}
-                        />
-                        <p className="text-xs font-semibold text-muted-foreground">
-                            Tap a letter to mark the correct answer.
-                        </p>
-                        <div className="space-y-2">
-                            {opts.map((opt, j) => {
-                                const isCorrect = correctIdx === j;
-                                return (
-                                    <div
-                                        key={j}
-                                        className="flex items-center gap-2"
-                                    >
+                    <div className="grid gap-5 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+                        <div className="min-w-0 space-y-3">
+                            <p className="text-sm font-bold text-primary">
+                                {editingQ
+                                    ? 'Edit question'
+                                    : `Question ${questions.length + 1}`}
+                            </p>
+
+                            <div
+                                role="radiogroup"
+                                aria-label="Question type"
+                                className="flex flex-wrap gap-1 rounded-xl bg-card p-1 ring-1 ring-border"
+                            >
+                                {QUESTION_TYPES.map((type) => {
+                                    const active = qType === type;
+                                    return (
                                         <button
+                                            key={type}
                                             type="button"
-                                            onClick={() => setCorrectIdx(j)}
-                                            aria-pressed={isCorrect}
-                                            aria-label={`Mark option ${String.fromCharCode(65 + j)} as correct`}
-                                            className={`grid size-11 shrink-0 place-items-center rounded-xl text-sm font-extrabold transition-colors ${isCorrect ? 'bg-emerald-600 text-white shadow-[0_3px_0_0_var(--color-emerald-800)]' : 'bg-card text-muted-foreground ring-2 ring-border hover:text-emerald-700 hover:ring-emerald-300'}`}
-                                        >
-                                            {isCorrect ? (
-                                                <CheckCircle className="size-5" />
-                                            ) : (
-                                                String.fromCharCode(65 + j)
-                                            )}
-                                        </button>
-                                        <Input
-                                            placeholder={`Option ${String.fromCharCode(65 + j)}`}
-                                            aria-label={`Option ${String.fromCharCode(65 + j)}`}
-                                            value={opt}
-                                            onChange={(e) => {
-                                                const o = [...opts];
-                                                o[j] = e.target.value;
-                                                setOpts(o);
+                                            role="radio"
+                                            aria-checked={active}
+                                            onClick={() => {
+                                                setQType(type);
+                                                setCorrectIdx(0);
                                             }}
-                                            className={
-                                                isCorrect
-                                                    ? 'border-emerald-400 dark:border-emerald-600'
-                                                    : undefined
+                                            className={`min-h-9 flex-1 basis-[7.5rem] rounded-lg px-2 text-xs font-bold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 ${active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'}`}
+                                        >
+                                            {QUESTION_TYPE_META[type].label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <Textarea
+                                placeholder={
+                                    qType === 'matching'
+                                        ? 'Instructions, e.g. Match Column A with Column B'
+                                        : qType === 'fill_blank'
+                                          ? 'Instructions, e.g. Fill in each blank with a term from the word bank'
+                                          : qType === 'true_false'
+                                            ? 'Type a statement students mark true or false'
+                                            : 'Type the question'
+                                }
+                                aria-label={
+                                    qType === 'matching' ||
+                                    qType === 'fill_blank'
+                                        ? 'Instructions'
+                                        : 'Question text'
+                                }
+                                value={qText}
+                                onChange={(e) => setQText(e.target.value)}
+                                rows={2}
+                            />
+
+                            {qType === 'multiple_choice' && (
+                                <>
+                                    <p className="text-xs font-semibold text-muted-foreground">
+                                        Tap a letter to mark the correct answer.
+                                    </p>
+                                    <div className="space-y-2">
+                                        {opts.map((opt, j) => {
+                                            const isCorrect = correctIdx === j;
+                                            const letter = CHOICE_LETTERS[j];
+                                            return (
+                                                <div
+                                                    key={j}
+                                                    className="flex items-center gap-2"
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setCorrectIdx(j)
+                                                        }
+                                                        aria-pressed={isCorrect}
+                                                        aria-label={`Mark option ${letter} as correct`}
+                                                        className={`grid size-11 shrink-0 place-items-center rounded-xl text-sm font-extrabold transition-colors ${isCorrect ? 'bg-emerald-600 text-white shadow-[0_3px_0_0_var(--color-emerald-800)]' : 'bg-card text-muted-foreground ring-2 ring-border hover:text-emerald-700 hover:ring-emerald-300'}`}
+                                                    >
+                                                        {isCorrect ? (
+                                                            <CheckCircle className="size-5" />
+                                                        ) : (
+                                                            letter
+                                                        )}
+                                                    </button>
+                                                    <Input
+                                                        placeholder={`Option ${letter}`}
+                                                        aria-label={`Option ${letter}`}
+                                                        value={opt}
+                                                        onChange={(e) => {
+                                                            const o = [...opts];
+                                                            o[j] =
+                                                                e.target.value;
+                                                            setOpts(o);
+                                                        }}
+                                                        className={
+                                                            isCorrect
+                                                                ? 'border-emerald-400 dark:border-emerald-600'
+                                                                : undefined
+                                                        }
+                                                    />
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </>
+                            )}
+
+                            {qType === 'true_false' && (
+                                <>
+                                    <p className="text-xs font-semibold text-muted-foreground">
+                                        Which is the correct answer?
+                                    </p>
+                                    <div className="grid grid-cols-2 gap-2">
+                                        {['True', 'False'].map((label, j) => {
+                                            const isCorrect = correctIdx === j;
+                                            return (
+                                                <button
+                                                    key={label}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setCorrectIdx(j)
+                                                    }
+                                                    aria-pressed={isCorrect}
+                                                    className={`flex min-h-12 items-center justify-center gap-2 rounded-xl text-sm font-extrabold transition-colors ${isCorrect ? 'bg-emerald-600 text-white shadow-[0_3px_0_0_var(--color-emerald-800)]' : 'bg-card text-muted-foreground ring-2 ring-border hover:text-emerald-700 hover:ring-emerald-300'}`}
+                                                >
+                                                    {isCorrect && (
+                                                        <CheckCircle className="size-4" />
+                                                    )}
+                                                    {label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </>
+                            )}
+
+                            {qType === 'identification' && (
+                                <>
+                                    <p className="text-xs font-semibold text-muted-foreground">
+                                        Correct answer. Capitals, extra spaces
+                                        and end punctuation are ignored. Add
+                                        other accepted spellings below it.
+                                    </p>
+                                    <div className="space-y-2">
+                                        {accepted.map((answer, j) => (
+                                            <div
+                                                key={j}
+                                                className="flex items-center gap-2"
+                                            >
+                                                <Input
+                                                    placeholder={
+                                                        j === 0
+                                                            ? 'e.g. Epicenter'
+                                                            : 'Another accepted answer'
+                                                    }
+                                                    aria-label={
+                                                        j === 0
+                                                            ? 'Correct answer'
+                                                            : `Accepted answer ${j + 1}`
+                                                    }
+                                                    value={answer}
+                                                    onChange={(e) =>
+                                                        setAccepted((prev) =>
+                                                            prev.map((a, k) =>
+                                                                k === j
+                                                                    ? e.target
+                                                                          .value
+                                                                    : a,
+                                                            ),
+                                                        )
+                                                    }
+                                                    className={
+                                                        j === 0
+                                                            ? 'border-emerald-400 dark:border-emerald-600'
+                                                            : undefined
+                                                    }
+                                                />
+                                                {accepted.length > 1 && (
+                                                    <Button
+                                                        type="button"
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        className="size-9 shrink-0 hover:text-red-600"
+                                                        onClick={() =>
+                                                            setAccepted(
+                                                                (prev) =>
+                                                                    prev.filter(
+                                                                        (
+                                                                            _,
+                                                                            k,
+                                                                        ) =>
+                                                                            k !==
+                                                                            j,
+                                                                    ),
+                                                            )
+                                                        }
+                                                        aria-label={`Remove accepted answer ${j + 1}`}
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </Button>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                    {accepted.length < 10 && (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="text-primary hover:bg-primary/10 hover:text-primary"
+                                            onClick={() =>
+                                                setAccepted((prev) => [
+                                                    ...prev,
+                                                    '',
+                                                ])
                                             }
+                                        >
+                                            <Plus />
+                                            Add another accepted answer
+                                        </Button>
+                                    )}
+                                </>
+                            )}
+
+                            {qType === 'matching' && (
+                                <>
+                                    <div className="hidden grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,13rem)_2.25rem] gap-2 px-0.5 text-eyebrow text-muted-foreground @lg:grid">
+                                        <span />
+                                        <span>Column A</span>
+                                        <span>Correct match (Column B)</span>
+                                    </div>
+                                    <ol className="space-y-3 @lg:space-y-2">
+                                        {pairs.map((pair, j) => (
+                                            <li
+                                                key={j}
+                                                className="grid grid-cols-[1.25rem_minmax(0,1fr)_2.25rem] items-start gap-2 @lg:grid-cols-[1.25rem_minmax(0,1fr)_minmax(0,13rem)_2.25rem]"
+                                            >
+                                                <span className="pt-2.5 text-right text-xs font-bold text-muted-foreground tabular-nums">
+                                                    {j + 1}.
+                                                </span>
+                                                <div className="contents">
+                                                    <Input
+                                                        placeholder="Description or clue"
+                                                        aria-label={`Item ${j + 1} description`}
+                                                        value={pair.prompt}
+                                                        onChange={(e) =>
+                                                            setPairs((prev) =>
+                                                                prev.map(
+                                                                    (p, k) =>
+                                                                        k === j
+                                                                            ? {
+                                                                                  ...p,
+                                                                                  prompt: e
+                                                                                      .target
+                                                                                      .value,
+                                                                              }
+                                                                            : p,
+                                                                ),
+                                                            )
+                                                        }
+                                                    />
+                                                    <Input
+                                                        placeholder="Matching term"
+                                                        aria-label={`Item ${j + 1} correct term`}
+                                                        value={pair.term}
+                                                        onChange={(e) =>
+                                                            setPairs((prev) =>
+                                                                prev.map(
+                                                                    (p, k) =>
+                                                                        k === j
+                                                                            ? {
+                                                                                  ...p,
+                                                                                  term: e
+                                                                                      .target
+                                                                                      .value,
+                                                                              }
+                                                                            : p,
+                                                                ),
+                                                            )
+                                                        }
+                                                        className={`col-start-2 @lg:col-start-auto ${pair.term.trim() ? 'border-emerald-400 dark:border-emerald-600' : ''}`}
+                                                    />
+                                                </div>
+                                                {pairs.length > 1 && (
+                                                    <Button
+                                                        type="button"
+                                                        size="icon"
+                                                        variant="ghost"
+                                                        className="col-start-3 row-start-1 size-9 hover:text-red-600 @lg:col-start-4"
+                                                        onClick={() =>
+                                                            setPairs((prev) =>
+                                                                prev.filter(
+                                                                    (_, k) =>
+                                                                        k !== j,
+                                                                ),
+                                                            )
+                                                        }
+                                                        aria-label={`Remove item ${j + 1}`}
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </Button>
+                                                )}
+                                            </li>
+                                        ))}
+                                    </ol>
+                                    {pairs.length < 26 && (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="text-primary hover:bg-primary/10 hover:text-primary"
+                                            onClick={() =>
+                                                setPairs((prev) => [
+                                                    ...prev,
+                                                    { prompt: '', term: '' },
+                                                ])
+                                            }
+                                        >
+                                            <Plus />
+                                            Add item
+                                        </Button>
+                                    )}
+
+                                    <div className="space-y-2 border-t pt-3">
+                                        <p className="text-xs font-semibold text-muted-foreground">
+                                            Extra Column B choices that match
+                                            nothing (optional). They make
+                                            guessing harder.
+                                        </p>
+                                        {extras.map((extra, j) => (
+                                            <div
+                                                key={j}
+                                                className="flex items-center gap-2"
+                                            >
+                                                <Input
+                                                    placeholder="Extra term"
+                                                    aria-label={`Extra choice ${j + 1}`}
+                                                    value={extra}
+                                                    onChange={(e) =>
+                                                        setExtras((prev) =>
+                                                            prev.map((x, k) =>
+                                                                k === j
+                                                                    ? e.target
+                                                                          .value
+                                                                    : x,
+                                                            ),
+                                                        )
+                                                    }
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    className="size-9 shrink-0 hover:text-red-600"
+                                                    onClick={() =>
+                                                        setExtras((prev) =>
+                                                            prev.filter(
+                                                                (_, k) =>
+                                                                    k !== j,
+                                                            ),
+                                                        )
+                                                    }
+                                                    aria-label={`Remove extra choice ${j + 1}`}
+                                                >
+                                                    <Trash2 className="size-4" />
+                                                </Button>
+                                            </div>
+                                        ))}
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            className="text-primary hover:bg-primary/10 hover:text-primary"
+                                            onClick={() =>
+                                                setExtras((prev) => [
+                                                    ...prev,
+                                                    '',
+                                                ])
+                                            }
+                                        >
+                                            <Plus />
+                                            Add extra choice
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
+
+                            {qType === 'fill_blank' && (
+                                <>
+                                    <div className="space-y-1.5">
+                                        <div className="flex flex-wrap items-end justify-between gap-2">
+                                            <label
+                                                htmlFor="fill-blank-passage"
+                                                className="text-xs font-semibold text-muted-foreground"
+                                            >
+                                                Text with blanks. Type ___
+                                                (three underscores) for each
+                                                blank.
+                                            </label>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={insertBlank}
+                                            >
+                                                <Plus />
+                                                Insert blank
+                                            </Button>
+                                        </div>
+                                        <Textarea
+                                            id="fill-blank-passage"
+                                            ref={passageRef}
+                                            placeholder={
+                                                '1. The largest earthquake in a sequence is called the ___.\n2. Smaller earthquakes that follow it are called ___.'
+                                            }
+                                            value={passage}
+                                            onChange={(e) =>
+                                                setPassage(e.target.value)
+                                            }
+                                            rows={5}
                                         />
                                     </div>
-                                );
-                            })}
-                        </div>
-                        <div className="flex gap-2 pt-1">
-                            <Button
-                                onClick={saveQuestion}
-                                disabled={!canSaveQuestion}
-                            >
-                                {editingQ ? 'Update question' : 'Add question'}
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                onClick={() => setShowQForm(false)}
-                            >
-                                Cancel
-                            </Button>
-                        </div>
-                    </div>
 
-                    <div
-                        className="rounded-2xl border bg-card p-4 sm:p-5"
-                        aria-label="Student preview"
-                    >
-                        <p className="text-eyebrow text-muted-foreground">
-                            Student preview
-                        </p>
-                        <p className="mt-2 font-display text-lg leading-snug font-bold">
-                            {qText.trim() || 'Your question appears here'}
-                        </p>
-                        <div className="mt-3 grid gap-2">
-                            {opts.map((opt, j) => (
-                                <AnswerTile
-                                    key={j}
-                                    label={
-                                        opt.trim() ||
-                                        `Option ${String.fromCharCode(65 + j)}`
+                                    {blanks > 0 ? (
+                                        <div className="space-y-2">
+                                            <p className="text-xs font-semibold text-muted-foreground">
+                                                Answer for each blank. Separate
+                                                other accepted spellings with /.
+                                                Capitals are ignored.
+                                            </p>
+                                            <ol className="grid gap-2 @lg:grid-cols-2">
+                                                {blankValues.map((value, j) => (
+                                                    <li
+                                                        key={j}
+                                                        className="flex items-center gap-2"
+                                                    >
+                                                        <span className="w-6 shrink-0 text-right text-xs font-bold text-muted-foreground tabular-nums">
+                                                            {j + 1}.
+                                                        </span>
+                                                        <Input
+                                                            placeholder="Correct answer"
+                                                            aria-label={`Answer for blank ${j + 1}`}
+                                                            value={value}
+                                                            onChange={(e) => {
+                                                                const next = [
+                                                                    ...blankValues,
+                                                                ];
+                                                                next[j] =
+                                                                    e.target.value;
+                                                                setBlankAns(
+                                                                    next,
+                                                                );
+                                                            }}
+                                                            className={
+                                                                value.trim()
+                                                                    ? 'border-emerald-400 dark:border-emerald-600'
+                                                                    : undefined
+                                                            }
+                                                        />
+                                                    </li>
+                                                ))}
+                                            </ol>
+                                        </div>
+                                    ) : (
+                                        <p className="rounded-xl bg-card px-3 py-2.5 text-xs text-muted-foreground ring-1 ring-border">
+                                            No blanks yet. Add ___ to the text
+                                            and an answer box appears for each
+                                            one.
+                                        </p>
+                                    )}
+
+                                    <div className="space-y-1.5 border-t pt-3">
+                                        <label
+                                            htmlFor="fill-blank-word-bank"
+                                            className="text-xs font-semibold text-muted-foreground"
+                                        >
+                                            Word bank (optional), one term per
+                                            line. Students can tap a term to
+                                            fill a blank.
+                                        </label>
+                                        <Textarea
+                                            id="fill-blank-word-bank"
+                                            placeholder={
+                                                'Mainshock\nAftershocks'
+                                            }
+                                            value={wordBankText}
+                                            onChange={(e) =>
+                                                setWordBankText(e.target.value)
+                                            }
+                                            rows={3}
+                                        />
+                                    </div>
+                                </>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-3">
+                                <label
+                                    htmlFor="question-points-each"
+                                    className="text-xs font-semibold text-muted-foreground"
+                                >
+                                    {qType === 'matching'
+                                        ? 'Points per pair'
+                                        : qType === 'fill_blank'
+                                          ? 'Points per blank'
+                                          : 'Points'}
+                                </label>
+                                <Input
+                                    id="question-points-each"
+                                    type="number"
+                                    inputMode="numeric"
+                                    min={1}
+                                    max={100}
+                                    value={pointsEachValue}
+                                    onChange={(e) =>
+                                        setPointsEachValue(
+                                            Math.min(
+                                                100,
+                                                Math.max(
+                                                    1,
+                                                    Math.round(
+                                                        Number(e.target.value),
+                                                    ) || 1,
+                                                ),
+                                            ),
+                                        )
                                     }
-                                    index={j}
-                                    state={
-                                        correctIdx === j ? 'correct' : 'idle'
-                                    }
-                                    disabled
-                                    className="disabled:opacity-100"
+                                    className="h-9 w-20 tabular-nums"
                                 />
-                            ))}
+                                {(qType === 'matching' ||
+                                    qType === 'fill_blank') && (
+                                    <span className="text-xs text-muted-foreground tabular-nums">
+                                        ={' '}
+                                        {(qType === 'matching'
+                                            ? pairs.length
+                                            : blanks) * pointsEachValue}{' '}
+                                        points in all
+                                    </span>
+                                )}
+                            </div>
+
+                            {formError && (
+                                <p
+                                    role="alert"
+                                    className="text-sm font-semibold text-red-600 dark:text-red-400"
+                                >
+                                    {formError}
+                                </p>
+                            )}
+
+                            <div className="flex gap-2 pt-1">
+                                <Button
+                                    onClick={saveQuestion}
+                                    disabled={!canSaveQuestion}
+                                >
+                                    {editingQ
+                                        ? 'Update question'
+                                        : 'Add question'}
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    onClick={() => setShowQForm(false)}
+                                >
+                                    Cancel
+                                </Button>
+                            </div>
+                        </div>
+
+                        <div
+                            className="min-w-0 self-start rounded-2xl border bg-card p-4 sm:p-5"
+                            aria-label="Student preview"
+                        >
+                            <p className="text-eyebrow text-muted-foreground">
+                                Student preview
+                            </p>
+                            <p className="mt-2 font-display text-lg leading-snug font-bold whitespace-pre-line">
+                                {qText.trim() ||
+                                    (qType === 'matching' ||
+                                    qType === 'fill_blank'
+                                        ? 'Your instructions appear here'
+                                        : 'Your question appears here')}
+                            </p>
+
+                            {qType === 'multiple_choice' && (
+                                <div className="mt-3 grid gap-2">
+                                    {opts.map((opt, j) => (
+                                        <AnswerTile
+                                            key={j}
+                                            label={
+                                                opt.trim() ||
+                                                `Option ${CHOICE_LETTERS[j]}`
+                                            }
+                                            index={j}
+                                            state={
+                                                correctIdx === j
+                                                    ? 'correct'
+                                                    : 'idle'
+                                            }
+                                            disabled
+                                            className="disabled:opacity-100"
+                                        />
+                                    ))}
+                                </div>
+                            )}
+
+                            {qType === 'true_false' && (
+                                <div className="mt-3 grid gap-2">
+                                    {['True', 'False'].map((label, j) => (
+                                        <AnswerTile
+                                            key={label}
+                                            label={label}
+                                            index={j}
+                                            state={
+                                                correctIdx === j
+                                                    ? 'correct'
+                                                    : 'idle'
+                                            }
+                                            disabled
+                                            className="disabled:opacity-100"
+                                        />
+                                    ))}
+                                </div>
+                            )}
+
+                            {qType === 'identification' && (
+                                <div className="mt-3 space-y-2">
+                                    <div className="flex h-12 items-center rounded-xl border-2 border-dashed px-3 text-sm text-muted-foreground">
+                                        Students type their answer here
+                                    </div>
+                                    {accepted.some((a) => a.trim()) && (
+                                        <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                                            Accepted:{' '}
+                                            {accepted
+                                                .map((a) => a.trim())
+                                                .filter(Boolean)
+                                                .join(' / ')}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
+                            {qType === 'matching' &&
+                                (preview.prompts.some(Boolean) ||
+                                preview.options.length > 0 ? (
+                                    <div className="mt-4 grid gap-4 text-sm @md:grid-cols-[minmax(0,1fr)_minmax(0,11rem)]">
+                                        <div>
+                                            <p className="mb-2 text-eyebrow text-muted-foreground">
+                                                Column A
+                                            </p>
+                                            <ol className="space-y-2">
+                                                {preview.prompts.map(
+                                                    (prompt, j) => {
+                                                        const answer =
+                                                            preview.matchKey[j];
+                                                        return (
+                                                            <li
+                                                                key={j}
+                                                                className="flex items-baseline gap-2"
+                                                            >
+                                                                <span
+                                                                    className={`w-7 shrink-0 border-b-2 text-center text-xs font-extrabold ${answer >= 0 ? 'border-emerald-400 text-emerald-700 dark:text-emerald-400' : ''}`}
+                                                                >
+                                                                    {answer >= 0
+                                                                        ? CHOICE_LETTERS[
+                                                                              answer
+                                                                          ]
+                                                                        : ''}
+                                                                </span>
+                                                                <span
+                                                                    className={
+                                                                        prompt
+                                                                            ? ''
+                                                                            : 'text-muted-foreground'
+                                                                    }
+                                                                >
+                                                                    {j + 1}.{' '}
+                                                                    {prompt ||
+                                                                        'Description'}
+                                                                </span>
+                                                            </li>
+                                                        );
+                                                    },
+                                                )}
+                                            </ol>
+                                        </div>
+                                        <div>
+                                            <p className="mb-2 text-eyebrow text-muted-foreground">
+                                                Column B
+                                            </p>
+                                            {preview.options.length > 0 ? (
+                                                <ul className="space-y-2">
+                                                    {preview.options.map(
+                                                        (term, j) => (
+                                                            <li key={j}>
+                                                                <span className="font-bold">
+                                                                    {
+                                                                        CHOICE_LETTERS[
+                                                                            j
+                                                                        ]
+                                                                    }
+                                                                    .
+                                                                </span>{' '}
+                                                                {term}
+                                                            </li>
+                                                        ),
+                                                    )}
+                                                </ul>
+                                            ) : (
+                                                <p className="text-muted-foreground">
+                                                    Terms appear here, A to Z
+                                                </p>
+                                            )}
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <p className="mt-3 text-sm text-muted-foreground">
+                                        Add a description and its matching term
+                                        to see Column A and Column B.
+                                    </p>
+                                ))}
+                            {qType === 'fill_blank' && (
+                                <div className="mt-4 space-y-4 text-sm">
+                                    {wordBank.length > 0 && (
+                                        <ul
+                                            aria-label="Word bank"
+                                            className="flex flex-wrap gap-1.5"
+                                        >
+                                            {wordBank.map((term) => (
+                                                <li
+                                                    key={term}
+                                                    className="rounded-full bg-muted px-2.5 py-1 text-xs font-semibold"
+                                                >
+                                                    {term}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                    {passage.trim() ? (
+                                        <FilledPassage
+                                            passage={passage}
+                                            answers={blankValues.map(
+                                                (v) =>
+                                                    splitAccepted(v)[0] ?? '',
+                                            )}
+                                        />
+                                    ) : (
+                                        <p className="text-muted-foreground">
+                                            Your text with blanks appears here.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </section>
@@ -782,6 +1712,7 @@ export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
                         clearDraft();
                         onSave({
                             id: initial?.id ?? uid(),
+                            dbId: initial?.dbId,
                             kind: 'quiz',
                             title: title.trim(),
                             description: description.trim(),
@@ -792,7 +1723,7 @@ export function QuizBuilder({ initial, onSave, onCancel }: QuizBuilderProps) {
                 >
                     {isEdit
                         ? 'Save changes'
-                        : `Save quiz${questions.length > 0 ? ` · ${questions.length} ${questions.length === 1 ? 'question' : 'questions'}` : ''}`}
+                        : `Save quiz${questions.length > 0 ? ` · ${questions.length} ${questions.length === 1 ? 'question' : 'questions'}${totalPoints !== questions.length ? `, ${totalPoints} points` : ''}` : ''}`}
                 </Button>
                 <Button
                     size="lg"
@@ -822,22 +1753,13 @@ export function AssignmentBuilder({
 }: AssignmentBuilderProps) {
     const isEdit = !!initial;
     const draftKey = `dulatuon:assignmentDraft:${initial?.id ?? 'new'}`;
-    const cached = (() => {
-        if (typeof window === 'undefined') return null;
-        try {
-            const raw = window.localStorage.getItem(draftKey);
-            return raw
-                ? (JSON.parse(raw) as {
-                      title?: string;
-                      instructions?: string;
-                      dueDate?: string;
-                      maxScore?: number;
-                  })
-                : null;
-        } catch {
-            return null;
-        }
-    })();
+    const saved = {
+        title: initial?.title ?? '',
+        instructions: initial?.instructions ?? '',
+        dueDate: initial?.dueDate ?? '',
+        maxScore: initial?.maxScore ?? 100,
+    };
+    const [cached] = useState(() => readBuilderDraft(draftKey, saved));
     const [title, setTitle] = useState(cached?.title ?? initial?.title ?? '');
     const [instructions, setInstructions] = useState(
         cached?.instructions ?? initial?.instructions ?? '',
@@ -849,21 +1771,12 @@ export function AssignmentBuilder({
         cached?.maxScore ?? initial?.maxScore ?? 100,
     );
 
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        if (!title && !instructions && !dueDate && maxScore === 100) {
-            window.localStorage.removeItem(draftKey);
-            return;
-        }
-        try {
-            window.localStorage.setItem(
-                draftKey,
-                JSON.stringify({ title, instructions, dueDate, maxScore }),
-            );
-        } catch {
-            /* quota */
-        }
-    }, [draftKey, title, instructions, dueDate, maxScore]);
+    useBuilderDraft(draftKey, saved, {
+        title,
+        instructions,
+        dueDate,
+        maxScore,
+    });
 
     const clearDraft = () => {
         try {
@@ -918,6 +1831,7 @@ export function AssignmentBuilder({
                         clearDraft();
                         onSave({
                             id: initial?.id ?? uid(),
+                            dbId: initial?.dbId,
                             kind: 'assignment',
                             title: title.trim(),
                             instructions: instructions.trim(),
@@ -944,14 +1858,66 @@ export function AssignmentBuilder({
 }
 
 // ─── Assessment Picker ────────────────────────────────────────────────────────
+export type CourseGateKind = 'pretest' | 'posttest';
+
+const GATE_OPTIONS: Record<
+    CourseGateKind,
+    { label: string; hint: string; Icon: LucideIcon }
+> = {
+    pretest: {
+        label: 'Pre-Assessment',
+        hint: 'Before the course · sets each game level',
+        Icon: ClipboardCheck,
+    },
+    posttest: {
+        label: 'Post-Assessment',
+        hint: 'After the course · opens when work is done',
+        Icon: Flag,
+    },
+};
+
 export interface AssessmentPickerProps {
     onAdd: (a: Assessment) => void;
     onCancel: () => void;
+    /** Which course gates already exist. Omit to hide the Pre/Post-Assessment options. */
+    existingGates?: Record<CourseGateKind, boolean>;
+    onAddGate?: (kind: CourseGateKind, quiz: Quiz) => void;
 }
-export function AssessmentPicker({ onAdd, onCancel }: AssessmentPickerProps) {
-    const [mode, setMode] = useState<'choose' | 'quiz' | 'assignment'>(
-        'choose',
-    );
+export function AssessmentPicker({
+    onAdd,
+    onCancel,
+    existingGates,
+    onAddGate,
+}: AssessmentPickerProps) {
+    const [mode, setMode] = useState<
+        'choose' | 'quiz' | 'assignment' | CourseGateKind
+    >('choose');
+    if ((mode === 'pretest' || mode === 'posttest') && onAddGate) {
+        const { label, Icon } = GATE_OPTIONS[mode];
+        return (
+            <div>
+                <div className="mb-3 flex items-center gap-2">
+                    <Icon className="h-4 w-4 text-violet-600" />
+                    <p className="text-sm font-semibold">Create {label}</p>
+                    <button
+                        onClick={() => setMode('choose')}
+                        className="ml-auto text-xs text-muted-foreground hover:text-violet-600"
+                    >
+                        ← Back
+                    </button>
+                </div>
+                <p className="mb-3 rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-800 dark:bg-violet-500/10 dark:text-violet-200">
+                    {mode === 'pretest'
+                        ? 'Shown once, before the course. The first score places each student: up to a third correct opens Easy modules, up to two thirds Easy and Moderate, and more than that all of them.'
+                        : 'Shown after the course. It opens once the student has taken the Pre-Assessment, finished every reading and cleared their games.'}
+                </p>
+                <QuizBuilder
+                    onSave={(quiz) => onAddGate(mode, quiz)}
+                    onCancel={onCancel}
+                />
+            </div>
+        );
+    }
     if (mode === 'quiz')
         return (
             <div>
@@ -986,30 +1952,51 @@ export function AssessmentPicker({ onAdd, onCancel }: AssessmentPickerProps) {
         );
     return (
         <>
-            <p className="mb-3 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                Add Assessment
-            </p>
             <div className="grid grid-cols-2 gap-3">
                 <button
                     onClick={() => setMode('quiz')}
-                    className="flex flex-col items-center gap-2 rounded-xl border-2 border-transparent bg-card p-4 shadow-sm transition hover:border-primary/30 hover:bg-primary/5"
+                    className="flex flex-col items-center gap-2 rounded-2xl border p-4 transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                     <ClipboardList className="h-7 w-7 text-primary" />
                     <span className="text-sm font-semibold">Quiz</span>
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                         Multiple choice questions
                     </span>
                 </button>
                 <button
                     onClick={() => setMode('assignment')}
-                    className="flex flex-col items-center gap-2 rounded-xl border-2 border-transparent bg-card p-4 shadow-sm transition hover:border-amber-400 hover:bg-amber-50"
+                    className="flex flex-col items-center gap-2 rounded-2xl border p-4 transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                     <PenLine className="h-7 w-7 text-amber-500" />
                     <span className="text-sm font-semibold">Assignment</span>
-                    <span className="text-[10px] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                         Written / file submission
                     </span>
                 </button>
+                {existingGates &&
+                    onAddGate &&
+                    (['pretest', 'posttest'] as const).map((kind) => {
+                        const { label, hint, Icon } = GATE_OPTIONS[kind];
+                        const added = existingGates[kind];
+                        return (
+                            <button
+                                key={kind}
+                                onClick={() => setMode(kind)}
+                                disabled={added}
+                                className="flex flex-col items-center gap-2 rounded-2xl border p-4 transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-border disabled:hover:bg-transparent"
+                            >
+                                <Icon className="h-7 w-7 text-violet-600" />
+                                <span className="text-sm font-semibold">
+                                    {label}
+                                </span>
+                                <span className="text-center text-xs text-muted-foreground">
+                                    {added
+                                        ? 'Already added · edit it from the course path'
+                                        : hint}
+                                </span>
+                            </button>
+                        );
+                    })}
             </div>
             <div className="mt-3 flex justify-end">
                 <Button variant="ghost" size="sm" onClick={onCancel}>

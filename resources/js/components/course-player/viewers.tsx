@@ -1,10 +1,12 @@
 import {
     DIFFICULTY_META,
     GAME_TYPE_META,
+    QUESTION_TYPE_META,
     SIMULATION_GAMES,
     extractYouTubeId,
     isIOSDevice,
     noopSubscribe,
+    questionType,
 } from '@/components/course-player/helpers';
 import {
     type Assignment,
@@ -885,7 +887,13 @@ export function QuizStartCard({
     const facts = [
         `${count} ${count === 1 ? 'question' : 'questions'}`,
         quiz.timeLimit ? `${quiz.timeLimit} minutes` : null,
-        'Multiple choice',
+        ...Array.from(
+            new Set(
+                quiz.questions.map(
+                    (q) => QUESTION_TYPE_META[questionType(q)].label,
+                ),
+            ),
+        ),
     ].filter(Boolean);
 
     return (

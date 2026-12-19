@@ -11,10 +11,12 @@ import {
     capi,
     capiFormProgress,
     extractYouTubeId,
+    lessonEntries,
     lessonLabel,
     lessonsInOrder,
     lockedLessonIds,
     placementClosedModules,
+    questionPayload,
 } from '@/components/course-player/helpers';
 import {
     CourseGateCard,
@@ -868,16 +870,40 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
         capi('PUT', `/curriculum/${courseId}/quizzes/${quiz.dbId}`, {
             title: quiz.title,
             description: quiz.description,
-            questions: quiz.questions.map((q) => ({
-                question: q.question,
-                options: q.options,
-                correctIndex: q.correctIndex,
-            })),
+            questions: quiz.questions.map(questionPayload),
         })
             .then(() => toast('Test saved', 'success'))
             .catch((e: Error) =>
                 toast(`Test not saved: ${e.message}`, 'error'),
             );
+    };
+    const addGate = async (
+        kind: 'pretest' | 'posttest',
+        quiz: Quiz,
+    ): Promise<boolean> => {
+        const label = kind === 'pretest' ? 'Pre-Assessment' : 'Post-Assessment';
+        if (!courseId) {
+            setGates((g) => ({ ...g, [kind]: quiz }));
+            return true;
+        }
+        try {
+            const created = await capi<Quiz>(
+                'POST',
+                `/curriculum/${courseId}/tests`,
+                {
+                    role: kind,
+                    title: quiz.title,
+                    description: quiz.description,
+                    questions: quiz.questions.map(questionPayload),
+                },
+            );
+            setGates((g) => ({ ...g, [kind]: created }));
+            toast(`${label} added to the course path`, 'success');
+            return true;
+        } catch (e) {
+            toast(`${label} not saved: ${(e as Error).message}`, 'error');
+            return false;
+        }
     };
     const handleSelectSession = useCallback(
         (session: Session) => {
@@ -886,23 +912,23 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             setShowLeaderboard(false);
             setActiveSession(session);
             setActiveGame(null);
+            setActiveContent(null);
+            setActiveAssessment(null);
             if (!effectiveEditMode) {
-                if (session.contents.length > 0) {
-                    setActiveContent(session.contents[0]);
-                    setActiveAssessment(null);
-                    markViewed(session.contents[0].id);
-                } else if (session.assessments.length > 0) {
-                    setActiveAssessment(session.assessments[0]);
-                    setActiveContent(null);
-                    markViewed(session.assessments[0].id);
+                const first = lessonEntries(session).find(
+                    (entry) => entry.kind !== 'meeting',
+                );
+                if (first?.kind === 'content') {
+                    setActiveContent(first.item);
+                    markViewed(first.id);
+                } else if (first?.kind === 'assessment') {
+                    setActiveAssessment(first.item);
+                    markViewed(first.id);
+                } else if (first?.kind === 'game') {
+                    setActiveGame(first.item);
                 } else {
-                    setActiveContent(null);
-                    setActiveAssessment(null);
                     markViewed(session.id);
                 }
-            } else {
-                setActiveContent(null);
-                setActiveAssessment(null);
             }
             setMobilePanel('content');
         },
@@ -936,18 +962,25 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             (l) => !lockedLessons.has(l.id),
         );
         for (const lesson of lessons) {
-            const reading = lesson.contents.find(
-                (c) => !(c.dbId != null && completedContents.has(c.dbId)),
+            const next = lessonEntries(lesson).find(
+                (entry) =>
+                    (entry.kind === 'content' &&
+                        !(
+                            entry.item.dbId != null &&
+                            completedContents.has(entry.item.dbId)
+                        )) ||
+                    (entry.kind === 'game' &&
+                        !(
+                            entry.item.dbId != null &&
+                            completedGames.has(entry.item.dbId)
+                        )),
             );
-            if (reading) {
-                handleSelectContent(lesson, reading);
+            if (next?.kind === 'content') {
+                handleSelectContent(lesson, next.item);
                 return;
             }
-            const game = (lesson.games ?? []).find(
-                (g) => !(g.dbId != null && completedGames.has(g.dbId)),
-            );
-            if (game) {
-                handleSelectGame(lesson, game);
+            if (next?.kind === 'game') {
+                handleSelectGame(lesson, next.item);
                 return;
             }
         }
@@ -978,30 +1011,32 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                 else sessions.push(...item.sessions);
             }
             for (const session of sessions) {
-                for (const c of session.contents)
-                    out.push({
-                        key: c.id,
-                        session,
-                        kind: 'content',
-                        content: c,
-                        title: c.title,
-                    });
-                for (const a of session.assessments)
-                    out.push({
-                        key: a.id,
-                        session,
-                        kind: 'assessment',
-                        assessment: a,
-                        title: a.title,
-                    });
-                for (const g of session.games ?? [])
-                    out.push({
-                        key: g.id,
-                        session,
-                        kind: 'game',
-                        game: g,
-                        title: g.title,
-                    });
+                for (const entry of lessonEntries(session)) {
+                    if (entry.kind === 'content')
+                        out.push({
+                            key: entry.id,
+                            session,
+                            kind: 'content',
+                            content: entry.item,
+                            title: entry.item.title,
+                        });
+                    else if (entry.kind === 'assessment')
+                        out.push({
+                            key: entry.id,
+                            session,
+                            kind: 'assessment',
+                            assessment: entry.item,
+                            title: entry.item.title,
+                        });
+                    else if (entry.kind === 'game')
+                        out.push({
+                            key: entry.id,
+                            session,
+                            kind: 'game',
+                            game: entry.item,
+                            title: entry.item.title,
+                        });
+                }
             }
         }
         return out;
@@ -1645,11 +1680,7 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                     {
                         title: assessment.title,
                         description: assessment.description,
-                        questions: assessment.questions.map((q) => ({
-                            question: q.question,
-                            options: q.options,
-                            correctIndex: q.correctIndex,
-                        })),
+                        questions: assessment.questions.map(questionPayload),
                     },
                 );
             } else {
@@ -1672,6 +1703,21 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             console.error(e);
         }
     };
+    const reorderLessonItems = (sessionId: string, ids: string[]) => {
+        const sess = findSessionById(sessionId);
+        if (!sess) return;
+        const before = sess.order;
+        updateSessionById(sessionId, (s) => ({ ...s, order: ids }));
+        if (!sess.dbId || !courseId) return;
+        capi(
+            'PUT',
+            `/curriculum/${courseId}/sessions/${sess.dbId}/item-order`,
+            { ids },
+        ).catch((e: Error) => {
+            updateSessionById(sessionId, (s) => ({ ...s, order: before }));
+            toast(`Order not saved: ${e.message}`, 'error');
+        });
+    };
     const updateAssessment = (sessionId: string, assessment: Assessment) => {
         updateSessionById(sessionId, (s) => ({
             ...s,
@@ -1684,12 +1730,12 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
             capi('PUT', `/curriculum/${courseId}/quizzes/${assessment.dbId}`, {
                 title: assessment.title,
                 description: assessment.description,
-                questions: assessment.questions.map((q) => ({
-                    question: q.question,
-                    options: q.options,
-                    correctIndex: q.correctIndex,
-                })),
-            }).catch(console.error);
+                questions: assessment.questions.map(questionPayload),
+            })
+                .then(() => toast('Quiz saved', 'success'))
+                .catch((e: Error) =>
+                    toast(`Quiz not saved: ${e.message}`, 'error'),
+                );
         } else {
             capi(
                 'PUT',
@@ -1700,7 +1746,11 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                     dueDate: assessment.dueDate,
                     maxScore: assessment.maxScore,
                 },
-            ).catch(console.error);
+            )
+                .then(() => toast('Assignment saved', 'success'))
+                .catch((e: Error) =>
+                    toast(`Assignment not saved: ${e.message}`, 'error'),
+                );
         }
     };
     const deleteAssessment = (sessionId: string, assessmentId: string) => {
@@ -2551,6 +2601,17 @@ function TeacherCourseDetail({ isStudent = false }: { isStudent?: boolean }) {
                                     }
                                     onDeleteGame={(id) =>
                                         deleteGame(liveActiveSession.id, id)
+                                    }
+                                    existingGates={{
+                                        pretest: !!gates.pretest,
+                                        posttest: !!gates.posttest,
+                                    }}
+                                    onAddGate={addGate}
+                                    onReorder={(ids) =>
+                                        reorderLessonItems(
+                                            liveActiveSession.id,
+                                            ids,
+                                        )
                                     }
                                 />
                             </Suspense>

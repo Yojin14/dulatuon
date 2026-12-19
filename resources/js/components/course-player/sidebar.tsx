@@ -5,6 +5,7 @@ import {
     DifficultyBadge,
     GAME_TYPE_META,
     PLACEMENT_LEVEL,
+    lessonEntries,
     lessonLabel,
 } from '@/components/course-player/helpers';
 import {
@@ -300,143 +301,160 @@ export const SidebarSession = memo(function SidebarSession({
             {/* Sub-items (view mode only) */}
             {!editMode && hasSubItems && subOpen && (
                 <div className="mt-0.5 ml-5 space-y-px border-l-2 border-dashed border-[color-mix(in_oklab,var(--world-accent,var(--color-violet-600))_35%,transparent)] pl-3">
-                    {session.contents.map((c) => {
-                        const seen = viewedIds.has(c.id);
-                        const done = !!(
-                            c.dbId && completedContents?.has(c.dbId)
-                        );
-                        return (
-                            <div
-                                key={c.id}
-                                onClick={() => onSelectContent(session, c)}
-                                className={`flex cursor-pointer items-center gap-2 rounded-md px-3 py-3 text-sm transition-all ${activeContentId === c.id ? 'bg-primary/10 text-primary dark:bg-violet-900/20 dark:text-violet-300' : 'text-muted-foreground hover:bg-accent'}`}
-                            >
-                                <span
-                                    className={`shrink-0 ${activeContentId === c.id ? 'text-primary' : 'text-muted-foreground'}`}
+                    {lessonEntries(session).map((entry) => {
+                        if (entry.kind === 'content') {
+                            const c = entry.item;
+                            const seen = viewedIds.has(c.id);
+                            const done = !!(
+                                c.dbId && completedContents?.has(c.dbId)
+                            );
+                            return (
+                                <div
+                                    key={c.id}
+                                    onClick={() => onSelectContent(session, c)}
+                                    className={`flex cursor-pointer items-center gap-2 rounded-md px-3 py-3 text-sm transition-all ${activeContentId === c.id ? 'bg-primary/10 text-primary dark:bg-violet-900/20 dark:text-violet-300' : 'text-muted-foreground hover:bg-accent'}`}
                                 >
-                                    {CONTENT_META[c.type].icon}
-                                </span>
-                                <span
-                                    className={`flex-1 truncate ${seen && !done ? 'font-normal' : done ? 'font-normal' : 'font-semibold'}`}
-                                >
-                                    {c.title}
-                                </span>
-                                {done && (
-                                    <CheckCircle2
-                                        className={`h-3 w-3 shrink-0 ${activeContentId === c.id ? 'text-primary' : 'text-emerald-500'}`}
-                                    />
-                                )}
-                            </div>
-                        );
-                    })}
-                    {session.assessments.map((a) => {
-                        const done = viewedIds.has(a.id);
-                        return (
-                            <div
-                                key={a.id}
-                                onClick={() => onSelectAssessment(session, a)}
-                                className={`flex cursor-pointer items-center gap-2 rounded-md px-3 py-3 text-sm transition-all ${activeAssessmentId === a.id ? 'bg-amber-500 text-white' : 'text-muted-foreground hover:bg-amber-50 dark:hover:bg-amber-950/20'}`}
-                            >
-                                {a.kind === 'quiz' ? (
-                                    <ClipboardList
-                                        className={`h-3.5 w-3.5 shrink-0 ${activeAssessmentId === a.id ? 'text-white' : 'text-amber-400'}`}
-                                    />
-                                ) : (
-                                    <PenLine
-                                        className={`h-3.5 w-3.5 shrink-0 ${activeAssessmentId === a.id ? 'text-white' : 'text-amber-400'}`}
-                                    />
-                                )}
-                                <span
-                                    className={`flex-1 truncate ${done ? 'font-normal' : 'font-semibold'}`}
-                                >
-                                    {a.title}
-                                </span>
-                                <span
-                                    className={`shrink-0 rounded px-1 py-px text-[10px] font-semibold ${activeAssessmentId === a.id ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-600'}`}
-                                >
-                                    {a.kind === 'quiz' ? 'Quiz' : 'Task'}
-                                </span>
-                            </div>
-                        );
-                    })}
-                    {session.meetings.map((m) => {
-                        const meetDate = new Date(m.scheduledAt);
-                        const timeStr = meetDate.toLocaleTimeString('en-US', {
-                            timeZone: m.timezone,
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            hour12: true,
-                        });
-                        const endStr = m.durationMinutes
-                            ? new Date(
-                                  meetDate.getTime() +
-                                      m.durationMinutes * 60000,
-                              ).toLocaleTimeString('en-US', {
-                                  timeZone: m.timezone,
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  hour12: true,
-                              })
-                            : null;
-                        const dateStr = meetDate.toLocaleDateString('en-US', {
-                            timeZone: m.timezone,
-                            month: 'short',
-                            day: 'numeric',
-                        });
-                        return (
-                            <a
-                                key={m.id}
-                                href={m.meetLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center gap-2 rounded-md px-3 py-3 text-sm text-muted-foreground transition-all hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/20"
-                                onClick={(e) => e.stopPropagation()}
-                            >
-                                <Video className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                                <span className="flex-1 truncate font-semibold">
-                                    {m.title}
-                                </span>
-                                <span className="shrink-0 rounded bg-emerald-100 px-1 py-px text-[10px] font-semibold text-emerald-600">
-                                    {dateStr} · {timeStr}
-                                    {endStr ? ` – ${endStr}` : ''}
-                                </span>
-                            </a>
-                        );
-                    })}
-                    {(session.games ?? []).map((g) => {
-                        const meta = GAME_TYPE_META[g.gameType];
-                        const completed = !!(
-                            g.dbId && completedGames?.has(g.dbId)
-                        );
-                        const selected = activeGameId === g.id;
-                        return (
-                            <button
-                                key={g.id}
-                                type="button"
-                                aria-current={selected ? 'true' : undefined}
-                                className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-3 text-left text-sm transition-all ${selected ? 'bg-primary/10 text-primary dark:bg-violet-900/20 dark:text-violet-300' : 'text-muted-foreground hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/20'}`}
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    onSelectGame?.(session, g);
-                                }}
-                            >
-                                <meta.icon className="size-4 shrink-0" />
-                                <span
-                                    className={`flex-1 truncate ${completed ? 'font-normal' : 'font-semibold'}`}
-                                >
-                                    {g.title}
-                                </span>
-                                <DifficultyBadge difficulty={g.difficulty} />
-                                {completed ? (
-                                    <CheckCircle2 className="h-3 w-3 shrink-0 text-violet-500" />
-                                ) : (
-                                    <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-violet-100 px-1 py-px text-[10px] font-semibold text-violet-600 dark:bg-violet-500/15 dark:text-violet-300">
-                                        <Play className="h-2.5 w-2.5" />
-                                        Play
+                                    <span
+                                        className={`shrink-0 ${activeContentId === c.id ? 'text-primary' : 'text-muted-foreground'}`}
+                                    >
+                                        {CONTENT_META[c.type].icon}
                                     </span>
-                                )}
-                            </button>
-                        );
+                                    <span
+                                        className={`flex-1 truncate ${seen && !done ? 'font-normal' : done ? 'font-normal' : 'font-semibold'}`}
+                                    >
+                                        {c.title}
+                                    </span>
+                                    {done && (
+                                        <CheckCircle2
+                                            className={`h-3 w-3 shrink-0 ${activeContentId === c.id ? 'text-primary' : 'text-emerald-500'}`}
+                                        />
+                                    )}
+                                </div>
+                            );
+                        }
+                        if (entry.kind === 'assessment') {
+                            const a = entry.item;
+                            const done = viewedIds.has(a.id);
+                            return (
+                                <div
+                                    key={a.id}
+                                    onClick={() =>
+                                        onSelectAssessment(session, a)
+                                    }
+                                    className={`flex cursor-pointer items-center gap-2 rounded-md px-3 py-3 text-sm transition-all ${activeAssessmentId === a.id ? 'bg-amber-500 text-white' : 'text-muted-foreground hover:bg-amber-50 dark:hover:bg-amber-950/20'}`}
+                                >
+                                    {a.kind === 'quiz' ? (
+                                        <ClipboardList
+                                            className={`h-3.5 w-3.5 shrink-0 ${activeAssessmentId === a.id ? 'text-white' : 'text-amber-400'}`}
+                                        />
+                                    ) : (
+                                        <PenLine
+                                            className={`h-3.5 w-3.5 shrink-0 ${activeAssessmentId === a.id ? 'text-white' : 'text-amber-400'}`}
+                                        />
+                                    )}
+                                    <span
+                                        className={`flex-1 truncate ${done ? 'font-normal' : 'font-semibold'}`}
+                                    >
+                                        {a.title}
+                                    </span>
+                                    <span
+                                        className={`shrink-0 rounded px-1 py-px text-[10px] font-semibold ${activeAssessmentId === a.id ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-600'}`}
+                                    >
+                                        {a.kind === 'quiz' ? 'Quiz' : 'Task'}
+                                    </span>
+                                </div>
+                            );
+                        }
+                        if (entry.kind === 'meeting') {
+                            const m = entry.item;
+                            const meetDate = new Date(m.scheduledAt);
+                            const timeStr = meetDate.toLocaleTimeString(
+                                'en-US',
+                                {
+                                    timeZone: m.timezone,
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    hour12: true,
+                                },
+                            );
+                            const endStr = m.durationMinutes
+                                ? new Date(
+                                      meetDate.getTime() +
+                                          m.durationMinutes * 60000,
+                                  ).toLocaleTimeString('en-US', {
+                                      timeZone: m.timezone,
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      hour12: true,
+                                  })
+                                : null;
+                            const dateStr = meetDate.toLocaleDateString(
+                                'en-US',
+                                {
+                                    timeZone: m.timezone,
+                                    month: 'short',
+                                    day: 'numeric',
+                                },
+                            );
+                            return (
+                                <a
+                                    key={m.id}
+                                    href={m.meetLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center gap-2 rounded-md px-3 py-3 text-sm text-muted-foreground transition-all hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/20"
+                                    onClick={(e) => e.stopPropagation()}
+                                >
+                                    <Video className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                                    <span className="flex-1 truncate font-semibold">
+                                        {m.title}
+                                    </span>
+                                    <span className="shrink-0 rounded bg-emerald-100 px-1 py-px text-[10px] font-semibold text-emerald-600">
+                                        {dateStr} · {timeStr}
+                                        {endStr ? ` – ${endStr}` : ''}
+                                    </span>
+                                </a>
+                            );
+                        }
+                        if (entry.kind === 'game') {
+                            const g = entry.item;
+                            const meta = GAME_TYPE_META[g.gameType];
+                            const completed = !!(
+                                g.dbId && completedGames?.has(g.dbId)
+                            );
+                            const selected = activeGameId === g.id;
+                            return (
+                                <button
+                                    key={g.id}
+                                    type="button"
+                                    aria-current={selected ? 'true' : undefined}
+                                    className={`flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-3 text-left text-sm transition-all ${selected ? 'bg-primary/10 text-primary dark:bg-violet-900/20 dark:text-violet-300' : 'text-muted-foreground hover:bg-violet-50 hover:text-violet-700 dark:hover:bg-violet-950/20'}`}
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        onSelectGame?.(session, g);
+                                    }}
+                                >
+                                    <meta.icon className="size-4 shrink-0" />
+                                    <span
+                                        className={`flex-1 truncate ${completed ? 'font-normal' : 'font-semibold'}`}
+                                    >
+                                        {g.title}
+                                    </span>
+                                    <DifficultyBadge
+                                        difficulty={g.difficulty}
+                                    />
+                                    {completed ? (
+                                        <CheckCircle2 className="h-3 w-3 shrink-0 text-violet-500" />
+                                    ) : (
+                                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-violet-100 px-1 py-px text-[10px] font-semibold text-violet-600 dark:bg-violet-500/15 dark:text-violet-300">
+                                            <Play className="h-2.5 w-2.5" />
+                                            Play
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        }
+                        return null;
                     })}
                 </div>
             )}

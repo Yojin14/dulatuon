@@ -19,6 +19,7 @@ class Assignment extends Model
         'points',
         'due_date',
         'status',
+        'sort_order',
     ];
 
     protected $casts = [

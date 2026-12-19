@@ -23,6 +23,7 @@ class Quiz extends Model
         'due_date',
         'status',
         'role',
+        'sort_order',
     ];
 
     protected $casts = [
