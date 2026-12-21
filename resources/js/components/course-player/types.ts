@@ -16,13 +16,47 @@ export interface ContentItem {
     pages?: FlipbookPage[];
 }
 
+export type QuestionType =
+    | 'multiple_choice'
+    | 'true_false'
+    | 'identification'
+    | 'matching'
+    | 'fill_blank';
+
+/**
+ * One quiz question. `correctIndex`, `acceptedAnswers`, `matchKey` and
+ * `blankAnswers` are the answer key: the server leaves them out for students.
+ */
 export interface QuizQuestion {
     id: string;
     dbId?: number;
+    /** Missing on older questions, which are multiple choice. */
+    type?: QuestionType;
     question: string;
+    /** Choices (multiple choice, true or false) or Column B terms (matching). */
     options: string[];
     correctIndex: number;
+    /** Identification: any of these is right. */
+    acceptedAnswers?: string[];
+    /** Matching: Column A descriptions. */
+    prompts?: string[];
+    /** Matching: the option index that answers each prompt. */
+    matchKey?: number[];
+    /** Fill in the blank: the text, with ___ where each blank goes. */
+    passage?: string;
+    /** Fill in the blank: terms shown to students to choose from. */
+    wordBank?: string[];
+    /** Fill in the blank: the accepted answers for each blank. */
+    blankAnswers?: string[][];
+    /** Points for each right answer (each pair or blank). Defaults to 1. */
+    pointsEach?: number;
 }
+
+/**
+ * A student's answer: a choice index, typed text, one choice index per matching
+ * item, or the text typed in each blank.
+ */
+export type QuizAnswer = number | string | (number | string | null)[] | null;
 
 export interface Quiz {
     id: string;
@@ -119,6 +153,8 @@ export interface Session {
     assessments: Assessment[];
     meetings: Meeting[];
     games?: Game[];
+    /** Item ids in the order students go through them, across every kind. */
+    order?: string[];
 }
 
 export interface LessonGroup {

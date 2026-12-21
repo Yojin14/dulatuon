@@ -1,9 +1,16 @@
 import {
+    type Assessment,
+    type ContentItem,
     type ContentType,
     type CourseModule,
+    type Game,
     type GameDifficulty,
     type GameType,
+    type Meeting,
     type Placement,
+    type QuestionType,
+    type QuizAnswer,
+    type QuizQuestion,
     type Session,
 } from '@/components/course-player/types';
 import { FilePdf, YoutubeLogo } from '@phosphor-icons/react';
@@ -38,6 +45,53 @@ export function lessonsInOrder(modules: CourseModule[]): Session[] {
             item.itemType === 'session' ? [item] : item.sessions,
         ),
     );
+}
+
+export type LessonEntry =
+    | { kind: 'content'; id: string; item: ContentItem }
+    | { kind: 'assessment'; id: string; item: Assessment }
+    | { kind: 'meeting'; id: string; item: Meeting }
+    | { kind: 'game'; id: string; item: Game };
+
+/**
+ * A lesson's items in the order the teacher set. Items missing from
+ * `session.order` (just added, or from before the shared order) follow it,
+ * grouped as materials, assessments, meetings, then games.
+ */
+export function lessonEntries(session: Session): LessonEntry[] {
+    const all: LessonEntry[] = [
+        ...session.contents.map((item) => ({
+            kind: 'content' as const,
+            id: item.id,
+            item,
+        })),
+        ...session.assessments.map((item) => ({
+            kind: 'assessment' as const,
+            id: item.id,
+            item,
+        })),
+        ...session.meetings.map((item) => ({
+            kind: 'meeting' as const,
+            id: item.id,
+            item,
+        })),
+        ...(session.games ?? []).map((item) => ({
+            kind: 'game' as const,
+            id: item.id,
+            item,
+        })),
+    ];
+    const order = session.order ?? [];
+    if (order.length === 0) {
+        return all;
+    }
+    const rank = new Map(order.map((id, index) => [id, index]));
+    const position = (entry: LessonEntry, index: number) =>
+        rank.get(entry.id) ?? order.length + index;
+    return all
+        .map((entry, index) => ({ entry, at: position(entry, index) }))
+        .sort((a, b) => a.at - b.at)
+        .map(({ entry }) => entry);
 }
 
 /** The level names a pre-test score places a student at, by game difficulty. */
@@ -487,3 +541,143 @@ export const GAME_ITEM_LABELS: Record<
     ground_test: SIMULATION_LABELS,
     quake_ready: SIMULATION_LABELS,
 };
+
+// ─── Quiz question types ─────────────────────────────────────────────────────
+
+export const QUESTION_TYPE_META: Record<
+    QuestionType,
+    { label: string; hint: string }
+> = {
+    multiple_choice: {
+        label: 'Multiple choice',
+        hint: 'Pick one of four choices',
+    },
+    true_false: { label: 'True or false', hint: 'Pick True or False' },
+    identification: {
+        label: 'Identification',
+        hint: 'Type the answer',
+    },
+    matching: {
+        label: 'Matching type',
+        hint: 'Match Column A with Column B',
+    },
+    fill_blank: {
+        label: 'Fill in the blank',
+        hint: 'Type the missing words',
+    },
+};
+
+export const QUESTION_TYPES = Object.keys(QUESTION_TYPE_META) as QuestionType[];
+
+export function questionType(question: QuizQuestion): QuestionType {
+    return question.type ?? 'multiple_choice';
+}
+
+/** A blank in a fill in the blank passage: three or more underscores. */
+export const BLANK_PATTERN = /_{3,}/g;
+
+/** How many blanks a fill in the blank passage has. */
+export function blankCount(passage: string): number {
+    return passage.match(BLANK_PATTERN)?.length ?? 0;
+}
+
+/** How many answers a question has: one per pair or blank, one otherwise. */
+export function questionAnswerCount(question: QuizQuestion): number {
+    const type = questionType(question);
+    if (type === 'matching') return question.prompts?.length ?? 0;
+    if (type === 'fill_blank') return blankCount(question.passage ?? '');
+    return 1;
+}
+
+/** Points for each right answer. */
+export function pointsEach(question: QuizQuestion): number {
+    return Math.max(1, question.pointsEach ?? 1);
+}
+
+/** The most points a question can earn. */
+export function questionPoints(question: QuizQuestion): number {
+    return questionAnswerCount(question) * pointsEach(question);
+}
+
+/** What the server stores for a question. */
+export function questionPayload(question: QuizQuestion) {
+    return {
+        type: questionType(question),
+        question: question.question,
+        options: question.options,
+        correctIndex: question.correctIndex,
+        acceptedAnswers: question.acceptedAnswers,
+        prompts: question.prompts,
+        matchKey: question.matchKey,
+        passage: question.passage,
+        wordBank: question.wordBank,
+        blankAnswers: question.blankAnswers,
+        pointsEach: pointsEach(question),
+    };
+}
+
+/** Same rule as the server: capitals, extra spaces and end punctuation do not count. */
+export function normaliseAnswer(text: string): string {
+    return text
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .replace(/^[\s.,;:!?"']+|[\s.,;:!?"']+$/g, '');
+}
+
+/**
+ * Whether a question has an answer yet. Matching needs every item answered and
+ * fill in the blank every blank filled.
+ */
+export function isAnswered(
+    question: QuizQuestion,
+    answer: QuizAnswer,
+): boolean {
+    if (answer === null || answer === undefined) return false;
+    if (typeof answer === 'string') return answer.trim() !== '';
+    if (Array.isArray(answer)) {
+        return (
+            answer.length >= questionAnswerCount(question) &&
+            answer.every((part) =>
+                typeof part === 'string' ? part.trim() !== '' : part !== null,
+            )
+        );
+    }
+    return true;
+}
+
+/** Whether typed text is one of the accepted answers. */
+function matchesAccepted(typed: unknown, accepted: string[] = []): boolean {
+    return (
+        typeof typed === 'string' &&
+        typed.trim() !== '' &&
+        accepted.some((a) => normaliseAnswer(a) === normaliseAnswer(typed))
+    );
+}
+
+/** Grade in the browser, for the teacher preview only. Students are graded on the server. */
+export function gradeQuestion(
+    question: QuizQuestion,
+    answer: QuizAnswer,
+): number {
+    const type = questionType(question);
+    const each = pointsEach(question);
+    if (type === 'identification') {
+        return matchesAccepted(answer, question.acceptedAnswers) ? each : 0;
+    }
+    if (type === 'matching') {
+        const key = question.matchKey ?? [];
+        return Array.isArray(answer)
+            ? answer.filter((pick, i) => pick !== null && pick === key[i])
+                  .length * each
+            : 0;
+    }
+    if (type === 'fill_blank') {
+        const key = question.blankAnswers ?? [];
+        return Array.isArray(answer)
+            ? answer.filter((typed, i) => matchesAccepted(typed, key[i]))
+                  .length * each
+            : 0;
+    }
+    return answer === question.correctIndex ? each : 0;
+}

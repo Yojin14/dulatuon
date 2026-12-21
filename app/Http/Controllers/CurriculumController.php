@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\GameDifficulty;
+use App\Enums\QuizRole;
 use App\Models\Assignment;
 use App\Models\Course;
 use App\Models\CourseContentItem;
@@ -12,12 +13,14 @@ use App\Models\CourseMeeting;
 use App\Models\CourseModule;
 use App\Models\CourseSession;
 use App\Models\Question;
-use App\Models\QuestionOption;
 use App\Models\Quiz;
 use App\Support\CourseNews;
+use App\Support\QuizQuestions;
 use App\Support\SimulationGames;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -107,13 +110,7 @@ class CurriculumController extends Controller
             'title' => $q->title,
             'description' => $q->description ?? '',
             'timeLimit' => $q->time_limit,
-            'questions' => $q->questions->map(fn ($qq) => [
-                'id' => 'question-'.$qq->id,
-                'dbId' => $qq->id,
-                'question' => $qq->question_text,
-                'options' => $qq->options->pluck('option_text')->toArray(),
-                'correctIndex' => $qq->options->search(fn ($o) => $o->is_correct) ?: 0,
-            ])->values()->toArray(),
+            'questions' => $q->questions->map(fn (Question $question) => QuizQuestions::format($question))->values()->toArray(),
         ];
     }
 
@@ -134,9 +131,9 @@ class CurriculumController extends Controller
                 'filename' => $c->filename ?? '',
                 'pages' => $c->pages ?? [],
             ])->values()->toArray(),
-            'assessments' => array_merge(
-                $s->quizzes->map(fn ($q) => self::formatQuiz($q))->toArray(),
-                $s->assignments->map(fn ($a) => [
+            'assessments' => $s->quizzes
+                ->map(fn ($q) => ['order' => $q->sort_order, 'item' => self::formatQuiz($q)])
+                ->concat($s->assignments->map(fn ($a) => ['order' => $a->sort_order, 'item' => [
                     'id' => 'assignment-'.$a->id,
                     'dbId' => $a->id,
                     'kind' => 'assignment',
@@ -144,8 +141,11 @@ class CurriculumController extends Controller
                     'instructions' => $a->description ?? '',
                     'dueDate' => $a->due_date?->format('Y-m-d') ?? '',
                     'maxScore' => $a->points ?? 100,
-                ])->toArray()
-            ),
+                ]]))
+                ->sortBy('order')
+                ->pluck('item')
+                ->values()
+                ->toArray(),
             'meetings' => $s->meetings->map(fn ($m) => [
                 'id' => 'meeting-'.$m->id,
                 'dbId' => $m->id,
@@ -157,7 +157,30 @@ class CurriculumController extends Controller
                 'durationMinutes' => $m->duration_minutes,
             ])->values()->toArray(),
             'games' => $s->games->map(fn ($g) => self::formatGame($g))->values()->toArray(),
+            'order' => self::lessonOrder($s),
         ];
+    }
+
+    /**
+     * The ids of a lesson's items in the order students go through them. Ties (items
+     * from before the shared order existed) fall back to materials, assessments,
+     * meetings, then games.
+     *
+     * @return array<int, string>
+     */
+    private static function lessonOrder(CourseSession $s): array
+    {
+        $entry = fn (string $prefix, int $kind) => fn (Model $m) => ['id' => $prefix.$m->id, 'order' => $m->sort_order, 'kind' => $kind];
+
+        return $s->contentItems->map($entry('content-', 0))
+            ->concat($s->quizzes->map($entry('quiz-', 1)))
+            ->concat($s->assignments->map($entry('assignment-', 2)))
+            ->concat($s->meetings->map($entry('meeting-', 3)))
+            ->concat($s->games->map($entry('game-', 4)))
+            ->sortBy([['order', 'asc'], ['kind', 'asc']])
+            ->pluck('id')
+            ->values()
+            ->all();
     }
 
     /**
@@ -196,6 +219,7 @@ class CurriculumController extends Controller
 
         $meeting = CourseMeeting::create([
             'session_id' => $session->id,
+            'sort_order' => self::nextItemOrder($session),
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
             'meet_link' => $data['meetLink'],
@@ -307,7 +331,7 @@ class CurriculumController extends Controller
             'lives' => $data['lives'],
             'difficulty' => $data['difficulty'] ?? null,
             'config' => ['items' => $this->gameItems($data)],
-            'sort_order' => (int) $session->games()->max('sort_order') + 1,
+            'sort_order' => self::nextItemOrder($session),
         ]);
 
         CourseNews::itemAdded($courseId, $game->title);
@@ -471,6 +495,58 @@ class CurriculumController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Put a lesson's items in a new order. Materials, quizzes, assignments, meetings
+     * and games share one order, so a game can come before a reading. Every item in
+     * the lesson must be listed exactly once, by its course-player id ('game-3').
+     */
+    public function reorderSessionItems(Request $request, int $courseId, int $sessionId): JsonResponse
+    {
+        $this->authoriseCourse($courseId);
+        $session = CourseSession::whereHas('module', fn ($q) => $q->where('course_id', $courseId))->findOrFail($sessionId);
+
+        $data = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['required', 'string', 'distinct'],
+        ]);
+
+        $items = self::lessonItems($session);
+        $ids = collect($data['ids']);
+
+        if ($ids->count() !== $items->count() || $ids->diff($items->keys())->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'ids' => 'This lesson changed since you opened it. Reload the page and try again.',
+            ]);
+        }
+
+        $ids->values()->each(fn (string $id, int $position) => $items[$id]->update(['sort_order' => $position]));
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Every item in a lesson, keyed by its course-player id.
+     *
+     * @return Collection<string, Model>
+     */
+    private static function lessonItems(CourseSession $session): Collection
+    {
+        return collect()
+            ->union($session->contentItems()->get()->keyBy(fn ($c) => 'content-'.$c->id))
+            ->union($session->quizzes()->get()->keyBy(fn ($q) => 'quiz-'.$q->id))
+            ->union($session->assignments()->get()->keyBy(fn ($a) => 'assignment-'.$a->id))
+            ->union($session->meetings()->get()->keyBy(fn ($m) => 'meeting-'.$m->id))
+            ->union($session->games()->get()->keyBy(fn ($g) => 'game-'.$g->id));
+    }
+
+    /** New items go to the end of the lesson. */
+    private static function nextItemOrder(CourseSession $session): int
+    {
+        $items = self::lessonItems($session);
+
+        return $items->isEmpty() ? 0 : (int) $items->max('sort_order') + 1;
     }
 
     // ─── Sessions (direct on module) ──────────────────────────────────────────
@@ -851,8 +927,6 @@ class CurriculumController extends Controller
             $url = null;
         }
 
-        $maxOrder = CourseContentItem::where('session_id', $session->id)->max('sort_order') ?? -1;
-
         $item = CourseContentItem::create([
             'session_id' => $session->id,
             'type' => $data['type'],
@@ -862,7 +936,7 @@ class CurriculumController extends Controller
             'filename' => $filename,
             'file_path' => $filePath,
             'file_size' => $fileSize,
-            'sort_order' => $maxOrder + 1,
+            'sort_order' => self::nextItemOrder($session),
             'pages' => $pages,
         ]);
 
@@ -984,12 +1058,9 @@ class CurriculumController extends Controller
         $data = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'questions' => 'nullable|array',
-            'questions.*.question' => 'required|string',
-            'questions.*.options' => 'required|array|min:2',
-            'questions.*.options.*' => 'required|string',
-            'questions.*.correctIndex' => 'required|integer|min:0',
+            ...QuizQuestions::rules(),
         ]);
+        QuizQuestions::check($data['questions'] ?? []);
 
         $quiz = Quiz::create([
             'title' => $data['title'],
@@ -998,44 +1069,60 @@ class CurriculumController extends Controller
             'session_id' => $session->id,
             'teacher_id' => auth()->id(),
             'status' => 'draft',
+            'sort_order' => self::nextItemOrder($session),
         ]);
-
-        $questions = [];
-        foreach ($data['questions'] ?? [] as $qi => $qData) {
-            $question = Question::create([
-                'quiz_id' => $quiz->id,
-                'question_text' => $qData['question'],
-                'question_type' => 'multiple_choice',
-                'points' => 1,
-                'order' => $qi,
-            ]);
-            foreach ($qData['options'] as $oi => $optText) {
-                QuestionOption::create([
-                    'question_id' => $question->id,
-                    'option_text' => $optText,
-                    'is_correct' => $oi === $qData['correctIndex'],
-                    'order' => $oi,
-                ]);
-            }
-            $questions[] = [
-                'id' => 'question-'.$question->id,
-                'dbId' => $question->id,
-                'question' => $question->question_text,
-                'options' => $qData['options'],
-                'correctIndex' => $qData['correctIndex'],
-            ];
-        }
+        QuizQuestions::replace($quiz, $data['questions'] ?? []);
 
         CourseNews::itemAdded($courseId, $quiz->title);
 
-        return response()->json([
-            'id' => 'quiz-'.$quiz->id,
-            'dbId' => $quiz->id,
-            'kind' => 'quiz',
-            'title' => $quiz->title,
-            'description' => $quiz->description ?? '',
-            'questions' => $questions,
-        ], 201);
+        return response()->json(self::formatQuiz($quiz->load('questions.options')), 201);
+    }
+
+    /**
+     * Create the course's pre-test or post-test. They belong to the course, not a
+     * lesson, and a course has at most one of each. Only the first pre-test attempt
+     * places the student, so each test allows one attempt.
+     */
+    public function storeTest(Request $request, int $courseId): JsonResponse
+    {
+        $this->authoriseCourse($courseId);
+
+        $data = $request->validate([
+            'role' => ['required', Rule::in([QuizRole::Pretest->value, QuizRole::Posttest->value])],
+            'title' => 'required|string|max:255',
+            'description' => 'nullable|string',
+            ...QuizQuestions::rules(),
+        ], [
+            'role.in' => 'Choose a pre-test or a post-test.',
+        ]);
+
+        QuizQuestions::check($data['questions'] ?? []);
+        $role = QuizRole::from($data['role']);
+
+        if (Quiz::where('course_id', $courseId)->where('role', $role)->exists()) {
+            throw ValidationException::withMessages([
+                'role' => $role === QuizRole::Pretest
+                    ? 'This course already has a Pre-Test. Edit it from the course path instead.'
+                    : 'This course already has a Post-Test. Edit it from the course path instead.',
+            ]);
+        }
+
+        $quiz = Quiz::create([
+            'title' => $data['title'],
+            'description' => $data['description'] ?? null,
+            'course_id' => $courseId,
+            'session_id' => null,
+            'teacher_id' => auth()->id(),
+            'attempts_allowed' => 1,
+            'status' => 'published',
+            'role' => $role,
+        ]);
+
+        QuizQuestions::replace($quiz, $data['questions'] ?? []);
+
+        CourseNews::itemAdded($courseId, $quiz->title);
+
+        return response()->json(self::formatQuiz($quiz->load('questions.options')), 201);
     }
 
     public function updateQuiz(Request $request, int $courseId, int $quizId): JsonResponse
@@ -1046,56 +1133,17 @@ class CurriculumController extends Controller
         $data = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'questions' => 'nullable|array',
-            'questions.*.question' => 'required|string',
-            'questions.*.options' => 'required|array|min:2',
-            'questions.*.options.*' => 'required|string',
-            'questions.*.correctIndex' => 'required|integer|min:0',
+            ...QuizQuestions::rules(),
         ]);
+        QuizQuestions::check($data['questions'] ?? []);
 
         $quiz->update([
             'title' => $data['title'],
             'description' => $data['description'] ?? null,
         ]);
+        QuizQuestions::replace($quiz, $data['questions'] ?? []);
 
-        // Replace all questions
-        $quiz->questions()->each(fn ($q) => $q->options()->delete());
-        $quiz->questions()->delete();
-
-        $questions = [];
-        foreach ($data['questions'] ?? [] as $qi => $qData) {
-            $question = Question::create([
-                'quiz_id' => $quiz->id,
-                'question_text' => $qData['question'],
-                'question_type' => 'multiple_choice',
-                'points' => 1,
-                'order' => $qi,
-            ]);
-            foreach ($qData['options'] as $oi => $optText) {
-                QuestionOption::create([
-                    'question_id' => $question->id,
-                    'option_text' => $optText,
-                    'is_correct' => $oi === $qData['correctIndex'],
-                    'order' => $oi,
-                ]);
-            }
-            $questions[] = [
-                'id' => 'question-'.$question->id,
-                'dbId' => $question->id,
-                'question' => $question->question_text,
-                'options' => $qData['options'],
-                'correctIndex' => $qData['correctIndex'],
-            ];
-        }
-
-        return response()->json([
-            'id' => 'quiz-'.$quiz->id,
-            'dbId' => $quiz->id,
-            'kind' => 'quiz',
-            'title' => $quiz->title,
-            'description' => $quiz->description ?? '',
-            'questions' => $questions,
-        ]);
+        return response()->json(self::formatQuiz($quiz->load('questions.options')));
     }
 
     public function destroyQuiz(int $courseId, int $quizId): JsonResponse
@@ -1133,6 +1181,7 @@ class CurriculumController extends Controller
             'points' => $data['maxScore'] ?? 100,
             'due_date' => $data['dueDate'] ?? null,
             'status' => 'draft',
+            'sort_order' => self::nextItemOrder($session),
         ]);
 
         CourseNews::itemAdded($courseId, $assignment->title);

@@ -100,6 +100,8 @@ Route::middleware(['auth', 'verified', 'throttle:global'])->group(function () {
         Route::post('{courseId}/lesson-groups/{groupId}/sessions', [$cc, 'storeGroupSession'])->name('group-sessions.store');
         Route::put('{courseId}/lesson-groups/{groupId}/reorder', [$cc, 'reorderGroupSessions'])->name('group-sessions.reorder');
 
+        Route::put('{courseId}/sessions/{sessionId}/item-order', [$cc, 'reorderSessionItems'])->name('sessions.items.sort');
+
         // Content items
         Route::post('{courseId}/sessions/{sessionId}/content', [$cc, 'storeContent'])->name('content.store');
         Route::match(['PUT', 'POST'], '{courseId}/content/{contentId}', [$cc, 'updateContent'])->name('content.update');
@@ -108,6 +110,7 @@ Route::middleware(['auth', 'verified', 'throttle:global'])->group(function () {
 
         // Quizzes
         Route::post('{courseId}/sessions/{sessionId}/quizzes', [$cc, 'storeQuiz'])->name('quizzes.store');
+        Route::post('{courseId}/tests', [$cc, 'storeTest'])->name('tests.store');
         Route::put('{courseId}/quizzes/{quizId}', [$cc, 'updateQuiz'])->name('quizzes.update');
         Route::delete('{courseId}/quizzes/{quizId}', [$cc, 'destroyQuiz'])->name('quizzes.destroy');
 

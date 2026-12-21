@@ -1,0 +1,1270 @@
+{
+    "version": 1,
+    "exported_at": "2026-12-19T12:03:26+00:00",
+    "course": {
+        "course_code": "dula101",
+        "title": "Dulatuon 1",
+        "description": null,
+        "short_description": null,
+        "level": "Beginner",
+        "status": "published",
+        "thumbnail": "/storage/course-thumbnails/6b810c20-b389-4d88-bf6e-8ec62f8b7924.png",
+        "thumbnail_focus": "50.0% 50.0%",
+        "intro_video": null,
+        "max_students": 50,
+        "is_locked": 0
+    },
+    "instructor": null,
+    "teachers": [
+        {
+            "name": "Demo Teacher",
+            "firstname": "Demo",
+            "lastname": "Teacher",
+            "email": "teacher@dulatuon.test"
+        }
+    ],
+    "tests": [
+        {
+            "title": "Title",
+            "description": null,
+            "time_limit": null,
+            "attempts_allowed": 1,
+            "points": 100,
+            "due_date": null,
+            "status": "published",
+            "role": "pretest",
+            "sort_order": 0,
+            "questions": [
+                {
+                    "type": "multiple_choice",
+                    "question": "Gwapo ko?",
+                    "options": [
+                        "Yes",
+                        "OO",
+                        "Kaayo",
+                        "Super"
+                    ],
+                    "pointsEach": 1,
+                    "correctIndex": 0
+                },
+                {
+                    "type": "multiple_choice",
+                    "question": "Pangit ko?",
+                    "options": [
+                        "No",
+                        "Super no",
+                        "Dili",
+                        "Dili sad"
+                    ],
+                    "pointsEach": 1,
+                    "correctIndex": 1
+                }
+            ]
+        }
+    ],
+    "modules": [
+        {
+            "title": "Module 1",
+            "sort_order": 0,
+            "difficulty": null,
+            "groups": [],
+            "lessons": [
+                {
+                    "title": "Lesson 1",
+                    "sort_order": 1,
+                    "group": null,
+                    "materials": [
+                        {
+                            "type": "pdf",
+                            "title": "Topic 1: Understanding Earthquakes",
+                            "description": null,
+                            "url": null,
+                            "filename": "Topic_1_Understanding_Earthquakes.pdf",
+                            "file_path": "course-content/pdf/5IYt6Mj9TUC1BdD1P60nDPjazXy6oJUBt83XS8jQ.pdf",
+                            "file_size": 655687,
+                            "sort_order": 0,
+                            "pages": null
+                        }
+                    ],
+                    "quizzes": [
+                        {
+                            "title": "Drill 1 (20 pts)",
+                            "description": null,
+                            "time_limit": null,
+                            "attempts_allowed": 1,
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "role": "quiz",
+                            "sort_order": 2,
+                            "questions": [
+                                {
+                                    "type": "matching",
+                                    "question": "Match each description in Column A with the correct scientific term in Column B. Write the letter of your answer in the space provided before each number. Each option may be used only once. Two options will remain unused.",
+                                    "options": [
+                                        "Compression",
+                                        "Strike-slip fault",
+                                        "Epicenter",
+                                        "Tectonic plates",
+                                        "Reverse fault",
+                                        "Focus",
+                                        "Shearing",
+                                        "Focal depth",
+                                        "Tension",
+                                        "Fault",
+                                        "Normal fault",
+                                        "Earthquake"
+                                    ],
+                                    "pointsEach": 2,
+                                    "prompts": [
+                                        "The point beneath Earth's surface where earthquake rupture begins.",
+                                        "Large, rigid sections of Earth's outer layer that move slowly over time.",
+                                        "A type of stress that stretches rocks by pulling them apart.",
+                                        "A fracture in Earth's crust along which rocks have moved.",
+                                        "The vertical distance from Earth's surface to the location where an earthquake begins.",
+                                        "A fault in which the hanging wall moves upward relative to the footwall.",
+                                        "A type of stress that squeezes rocks together.",
+                                        "The location on Earth's surface directly above the earthquake's origin.",
+                                        "A fault characterized by mainly horizontal movement of rocks past each other.",
+                                        "A fault in which the hanging wall moves downward relative to the footwall."
+                                    ],
+                                    "matchKey": [
+                                        5,
+                                        3,
+                                        8,
+                                        9,
+                                        7,
+                                        4,
+                                        0,
+                                        2,
+                                        1,
+                                        10
+                                    ],
+                                    "correctIndex": 0
+                                }
+                            ]
+                        }
+                    ],
+                    "assignments": [
+                        {
+                            "title": "Mission 1 Reflection Board",
+                            "description": "You may answer in Tagalog or Cebuano.\n\n1. Did you enjoy playing the game? Which part of the game did you find most interesting or engaging, and why?\n\n2. How did the game help you understand how earthquakes form through tectonic plate movement, stress buildup, and fault movement? Describe what you learned and identify any concept that you still find difficult to understand.",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": "2026-12-31 00:00:00",
+                            "status": "draft",
+                            "sort_order": 4
+                        },
+                        {
+                            "title": "Topic 1: Check your understanding",
+                            "description": "1. How do tectonic plate movement, stress buildup, and sudden fault movement work together to cause an earthquake?\n\n2. What is the relationship between the focus, epicenter, and focal depth of an earthquake? Explain your understanding and identify any concept you still find difficult to understand.",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 1
+                        }
+                    ],
+                    "games": [
+                        {
+                            "title": "Game 1: Fault Lab",
+                            "description": null,
+                            "game_type": "fault_lab",
+                            "points": 100,
+                            "config": {
+                                "items": [
+                                    {
+                                        "prompt": "The ground is being pulled apart. What is this force called?",
+                                        "answer": "Tension",
+                                        "distractors": [
+                                            "Compression",
+                                            "Shear"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The fault is about to slip from the pulling. What will the blocks do?",
+                                        "answer": "One block drops down",
+                                        "distractors": [
+                                            "One block is pushed up",
+                                            "The blocks slide sideways"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The ground is being pushed together. What is this force called?",
+                                        "answer": "Compression",
+                                        "distractors": [
+                                            "Tension",
+                                            "Shear"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The fault is about to slip from the pushing. What will the blocks do?",
+                                        "answer": "One block is pushed up",
+                                        "distractors": [
+                                            "One block drops down",
+                                            "The blocks slide sideways"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The two sides are being pushed sideways, in opposite directions. What is this force called?",
+                                        "answer": "Shear",
+                                        "distractors": [
+                                            "Tension",
+                                            "Compression"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The fault is about to slip from the sideways force. What will the blocks do?",
+                                        "answer": "The blocks slide sideways",
+                                        "distractors": [
+                                            "One block drops down",
+                                            "One block is pushed up"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "You kept adding force, but the fault did not move at first. What was holding it?",
+                                        "answer": "Friction",
+                                        "distractors": [
+                                            "The weight of the houses",
+                                            "Seismic waves"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Where was the energy just before the fault slipped?",
+                                        "answer": "Stored in the bent rocks",
+                                        "distractors": [
+                                            "In the seismic waves",
+                                            "In the air"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which point is the focus, where the earthquake started?",
+                                        "answer": "A",
+                                        "distractors": [
+                                            "B",
+                                            "C"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which point is the epicenter?",
+                                        "answer": "B",
+                                        "distractors": [
+                                            "A",
+                                            "C"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Pulling apart (tension) makes a…",
+                                        "answer": "Normal fault",
+                                        "distractors": [
+                                            "Reverse fault",
+                                            "Strike-slip fault"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Pushing together (compression) makes a…",
+                                        "answer": "Reverse fault",
+                                        "distractors": [
+                                            "Normal fault",
+                                            "Strike-slip fault"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Sliding sideways (shear) makes a…",
+                                        "answer": "Strike-slip fault",
+                                        "distractors": [
+                                            "Normal fault",
+                                            "Reverse fault"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "sort_order": 3,
+                            "lives": 3,
+                            "difficulty": "easy"
+                        }
+                    ],
+                    "meetings": []
+                },
+                {
+                    "title": "Lesson 2",
+                    "sort_order": 2,
+                    "group": null,
+                    "materials": [],
+                    "quizzes": [
+                        {
+                            "title": "Drill 2 (20 pts)",
+                            "description": "Read each question and situation carefully. Analyze the information provided and select the letter of the best answer.",
+                            "time_limit": null,
+                            "attempts_allowed": 1,
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "role": "quiz",
+                            "sort_order": 1,
+                            "questions": [
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Scientists observe that rocks surrounding a locked fault gradually change shape even though no sudden movement has occurred. What does this observation indicate?",
+                                    "options": [
+                                        "Seismic energy is continuously decreasing.",
+                                        "Friction between the rocks has disappeared.",
+                                        "Elastic energy is accumulating within the rocks.",
+                                        "The rocks are releasing all their stored energy."
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 2
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "A learner bends a flexible ruler and suddenly releases it. Which part of this demonstration represents elastic rebound during an earthquake?",
+                                    "options": [
+                                        "The ruler returning toward its original shape",
+                                        "The ruler resisting the applied force",
+                                        "The ruler gradually changing its shape",
+                                        "The ruler remaining in its bent position"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Two rock masses along a fault remain locked despite continuous tectonic movement. Under which condition is an earthquake most likely to occur?",
+                                    "options": [
+                                        "When stored energy gradually decreases",
+                                        "When tectonic forces stop acting on the rocks",
+                                        "When friction increases enough to prevent movement",
+                                        "When accumulated stress overcomes frictional resistance"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 3
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Residents in a community experience ground shaking even though the earthquake originated several kilometers away. Which explanation best accounts for this observation?",
+                                    "options": [
+                                        "The original rock masses move toward the community.",
+                                        "Seismic waves transfer energy through surrounding materials.",
+                                        "A new fault forms beneath the community.",
+                                        "Stress accumulates simultaneously in every nearby location."
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 1
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "A learner drops a pebble into a basin of water and observes a floating leaf moving up and down as ripples pass. Which earthquake-related concept does this observation best demonstrate?",
+                                    "options": [
+                                        "Particles can vibrate locally while energy travels outward.",
+                                        "Particles travel outward at the same speed as waves.",
+                                        "Energy remains concentrated where the disturbance begins.",
+                                        "Energy transfer stops when particles return to their original positions."
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Two communities are approximately the same distance from an earthquake source. Community X is situated on firm bedrock, while Community Y is situated on thick, soft sediments. Community Y experiences stronger ground shaking. What best explains this difference?",
+                                    "options": [
+                                        "The earthquake releases more energy beneath Community Y.",
+                                        "Firm bedrock prevents seismic waves from passing through.",
+                                        "Soft sediments can amplify seismic ground motion.",
+                                        "Seismic waves originate closer to Community Y."
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 2
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "After an earthquake, scientists observe that a previously bent road crossing a fault has become straighter, but its two sections are permanently displaced. Which process best explains this observation?",
+                                    "options": [
+                                        "Continuous stress accumulation without fault movement",
+                                        "Elastic rebound accompanied by sudden fault displacement",
+                                        "Gradual sediment movement caused by seismic waves",
+                                        "Uniform movement of the entire ground surface"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 1
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Two monitoring stations are located at different distances from the same earthquake source. Assuming similar geological conditions, the farther station generally records weaker ground motion. Which explanation best accounts for this observation?",
+                                    "options": [
+                                        "Rocks farther from the source stop transmitting vibrations.",
+                                        "The earthquake releases less energy in distant locations.",
+                                        "Seismic waves transfer all their energy to nearby rocks.",
+                                        "Seismic energy spreads over a larger area and some is dissipated."
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 3
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Consider the following processes associated with earthquake generation:\nI. Seismic waves travel through surrounding rocks.\nII. Stress accumulates along a locked fault.\nIII. Ground shaking occurs as seismic waves arrive.\nIV. Sudden fault movement releases stored energy.\n\nWhich sequence correctly represents these processes?",
+                                    "options": [
+                                        "IV → II → I → III",
+                                        "II → I → IV → III",
+                                        "II → IV → I → III",
+                                        "IV → III → II → I"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 2
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Two learners discuss why different locations experience different levels of shaking during the same earthquake.\nLearner A: Ground shaking depends only on the distance from the earthquake source.\nLearner B: Ground shaking depends on both distance from the source and local ground conditions.\n\nWhich conclusion is scientifically supported?",
+                                    "options": [
+                                        "Learner B is correct because both factors influence ground shaking.",
+                                        "Learner A is correct because ground materials have little influence on shaking.",
+                                        "Both learners are correct because distance determines the type of ground material.",
+                                        "Neither learner is correct because earthquake magnitude alone determines ground shaking."
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                }
+                            ]
+                        }
+                    ],
+                    "assignments": [
+                        {
+                            "title": "Topic 2: Check your understanding",
+                            "description": "1. Why can rocks store energy before an earthquake occurs?\n\n2. How can an earthquake be felt far from where the fault slipped?\n\n3. Why might two communities experience different levels of shaking during the same earthquake?",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 0
+                        },
+                        {
+                            "title": "Mission 2 Reflection Board",
+                            "description": "1. Did you enjoy playing the game? Which part of the game did you find most interesting or engaging, and why?\n\n2. How did the game help you understand how earthquakes release energy, generate seismic waves, and cause ground shaking? Explain what you learned through the activity.",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 3
+                        }
+                    ],
+                    "games": [
+                        {
+                            "title": "Game 2: Shake Town",
+                            "description": null,
+                            "game_type": "shake_town",
+                            "points": 100,
+                            "config": {
+                                "items": [
+                                    {
+                                        "prompt": "Two earthquakes have the same magnitude (6.0). One starts 10 km deep, the other 300 km deep. Which shakes the town above it more?",
+                                        "answer": "The shallow one (10 km)",
+                                        "distractors": [
+                                            "The deep one (300 km)",
+                                            "Both the same"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Why did the deep earthquake shake the town less?",
+                                        "answer": "Its waves had to travel much farther to reach the town",
+                                        "distractors": [
+                                            "It had less energy",
+                                            "Deep rocks cannot make waves"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which earthquake will damage the town above it more?",
+                                        "answer": "Magnitude 5.5, 8 km deep",
+                                        "distractors": [
+                                            "Magnitude 6.5, 250 km deep",
+                                            "Both the same"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Look at your magnitude 6.5 run at 250 km. How did the towns feel it?",
+                                        "answer": "All towns felt it, at about the same weak level",
+                                        "distractors": [
+                                            "Only the town above felt it",
+                                            "The farthest town felt it most"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "One earthquake is coming: magnitude 6.4, 12 km deep. Will every town feel the same intensity?",
+                                        "answer": "No, towns farther away will feel it less",
+                                        "distractors": [
+                                            "Yes, one earthquake has one intensity",
+                                            "No, towns farther away will feel it more"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "That was one earthquake. How many magnitudes did it have?",
+                                        "answer": "One. Magnitude is the energy released at the source",
+                                        "distractors": [
+                                            "One for each town",
+                                            "It depends on the ground"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "What does intensity tell us?",
+                                        "answer": "How strong the shaking is at one place",
+                                        "distractors": [
+                                            "How much energy the earthquake released",
+                                            "How deep the earthquake started"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Towns B and C are the same distance away, but C shook more. Look at the ground under C. Why?",
+                                        "answer": "C is on soft ground, which makes shaking stronger",
+                                        "distractors": [
+                                            "C is closer to the focus",
+                                            "C has stronger buildings"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Challenge: make Town A feel Intensity VII or more while Town D feels Intensity IV or less.",
+                                        "answer": "Solved",
+                                        "distractors": [
+                                            "Not solved"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Challenge: make every town feel it (Intensity III or more), but keep every town below Intensity VI.",
+                                        "answer": "Solved",
+                                        "distractors": [
+                                            "Not solved"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "sort_order": 2,
+                            "lives": 3,
+                            "difficulty": "moderate"
+                        }
+                    ],
+                    "meetings": []
+                },
+                {
+                    "title": "Lesson 3",
+                    "sort_order": 3,
+                    "group": null,
+                    "materials": [],
+                    "quizzes": [
+                        {
+                            "title": "Drill 3 (20 pts)",
+                            "description": "Read each statement carefully. Select TRUE if the statement is scientifically correct and FALSE if it is incorrect.",
+                            "time_limit": null,
+                            "attempts_allowed": 1,
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "role": "quiz",
+                            "sort_order": 1,
+                            "questions": [
+                                {
+                                    "type": "true_false",
+                                    "question": "Body waves carry seismic energy through Earth's interior, while surface waves travel along or near Earth's surface.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "S waves arrive at seismic monitoring stations before P waves because they travel faster through solid rocks.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 1
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "P waves cause particles to move back and forth parallel to the direction of wave travel.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "Love waves produce ground movement that combines vertical and horizontal rolling motions.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 1
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "The inability of direct S waves to travel through Earth's outer core provides evidence that the outer core is liquid.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "A seismogram is the scientific instrument used to detect and measure ground vibrations.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 1
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "Rayleigh waves produce elliptical particle movements that involve both horizontal and vertical motion.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "In a mechanical seismometer, the suspended mass tends to resist sudden movement because of inertia.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "A shorter S–P arrival time interval generally indicates a greater distance between the earthquake source and the seismic station.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 1
+                                },
+                                {
+                                    "type": "true_false",
+                                    "question": "Surface waves always produce the greatest ground shaking and damage, regardless of local ground conditions.",
+                                    "options": [
+                                        "True",
+                                        "False"
+                                    ],
+                                    "pointsEach": 2,
+                                    "correctIndex": 1
+                                }
+                            ]
+                        }
+                    ],
+                    "assignments": [
+                        {
+                            "title": "Topic 3: Check your understanding",
+                            "description": "1. How do the four types of seismic waves differ in terms of where they travel and how they move the ground?\n\n2. How do seismometers and seismograms help scientists detect and understand earthquakes? Explain what you learned and identify any concept you still find difficult to understand.",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 0
+                        },
+                        {
+                            "title": "Mission 3 Reflection Board",
+                            "description": "1. Did you enjoy playing the Wave Tank game? Which part did you find most interesting or challenging, and why?\n\n2. How did playing the game help you understand the different types of seismic waves and their movements? Describe what you learned using specific examples from the game.",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 3
+                        }
+                    ],
+                    "games": [
+                        {
+                            "title": "Game 3: Wave Tank",
+                            "description": null,
+                            "game_type": "wave_tank",
+                            "points": 100,
+                            "config": {
+                                "items": [
+                                    {
+                                        "prompt": "A P wave and an S wave start at the same time. Which reaches the station first?",
+                                        "answer": "The P wave",
+                                        "distractors": [
+                                            "The S wave",
+                                            "Both at the same time"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "How do the dots of rock move in a P wave?",
+                                        "answer": "Back and forth, along the wave",
+                                        "distractors": [
+                                            "Up and down, across the wave",
+                                            "In small circles"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "How do the dots of rock move in an S wave?",
+                                        "answer": "Up and down, across the wave",
+                                        "distractors": [
+                                            "Back and forth, along the wave",
+                                            "In small circles"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "A layer of liquid is in the way. Which wave can pass through it?",
+                                        "answer": "Only the P wave",
+                                        "distractors": [
+                                            "Only the S wave",
+                                            "Both waves"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Wave C moves the ground side to side and stays flat. Which wave is it?",
+                                        "answer": "Love wave",
+                                        "distractors": [
+                                            "Rayleigh wave",
+                                            "P wave"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Wave D makes the ground roll, like a wave on the sea. Which wave is it?",
+                                        "answer": "Rayleigh wave",
+                                        "distractors": [
+                                            "Love wave",
+                                            "S wave"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The station moves farther from the earthquake. What happens to the time gap between the P wave and the S wave?",
+                                        "answer": "The gap gets bigger",
+                                        "distractors": [
+                                            "The gap gets smaller",
+                                            "The gap stays the same"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "What can scientists learn from the P–S time gap?",
+                                        "answer": "How far away the earthquake is",
+                                        "distractors": [
+                                            "How tall the buildings are",
+                                            "What time of day it is"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "sort_order": 2,
+                            "lives": 3,
+                            "difficulty": "hard"
+                        }
+                    ],
+                    "meetings": []
+                },
+                {
+                    "title": "Lesson 4",
+                    "sort_order": 4,
+                    "group": null,
+                    "materials": [],
+                    "quizzes": [
+                        {
+                            "title": "Drill 4 (20 pts)",
+                            "description": null,
+                            "time_limit": null,
+                            "attempts_allowed": 1,
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "role": "quiz",
+                            "sort_order": 1,
+                            "questions": [
+                                {
+                                    "type": "fill_blank",
+                                    "question": "Complete each statement by filling in the two blanks with the appropriate scientific terms from the word bank. Each correct answer is worth 2 points, for a total of 20 points. Write in CAPITAL LETTERS.",
+                                    "options": [],
+                                    "pointsEach": 2,
+                                    "passage": "1. The Philippines is located within the Pacific ___ and lies between interacting tectonic plates, including the ___ to its east.\n2. The ___ lies generally west of the Philippine archipelago, while the process in which one tectonic plate descends beneath another is called ___.\n3. The September 2025 Northern Cebu earthquake originated along the ___, which exhibited right-lateral ___ movement.\n4. The October 2025 offshore Davao Oriental earthquake was associated with the ___, while the June 2026 offshore Sarangani earthquake was linked to the ___.\n5. The largest earthquake in an earthquake sequence is called the ___, while subsequent smaller earthquakes in the same general area are called ___.",
+                                    "wordBank": [
+                                        "Philippine Sea Plate",
+                                        "Mainshock",
+                                        "Subduction",
+                                        "Strike-slip",
+                                        "Sunda Plate",
+                                        "Bogo Bay Fault",
+                                        "Aftershocks",
+                                        "Philippine Trench",
+                                        "Ring of Fire",
+                                        "Cotabato Trench"
+                                    ],
+                                    "blankAnswers": [
+                                        [
+                                            "Ring of Fire"
+                                        ],
+                                        [
+                                            "Philippine Sea Plate"
+                                        ],
+                                        [
+                                            "Sunda Plate"
+                                        ],
+                                        [
+                                            "Subduction"
+                                        ],
+                                        [
+                                            "Bogo Bay Fault"
+                                        ],
+                                        [
+                                            "Strike-slip",
+                                            "Strike slip"
+                                        ],
+                                        [
+                                            "Philippine Trench"
+                                        ],
+                                        [
+                                            "Cotabato Trench"
+                                        ],
+                                        [
+                                            "Mainshock",
+                                            "Main shock"
+                                        ],
+                                        [
+                                            "Aftershocks"
+                                        ]
+                                    ],
+                                    "correctIndex": 0
+                                }
+                            ]
+                        }
+                    ],
+                    "assignments": [
+                        {
+                            "title": "Topic 4: Check your understanding",
+                            "description": "1. Why is the Philippines prone to earthquakes? Explain using plate movement and active faults.\n\n2. Why can another earthquake occur in the same area after a major earthquake? Explain in your own words.",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 0
+                        },
+                        {
+                            "title": "Mission 4 Reflection Board",
+                            "description": "1. What did you enjoy or find challenging while playing Quake Tracker? Explain why.\n\n2. How did the game help you understand why earthquakes frequently occur in the Philippines and why aftershocks happen after a major earthquake?",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 3
+                        }
+                    ],
+                    "games": [
+                        {
+                            "title": "Game 4: Quake Tracker",
+                            "description": null,
+                            "game_type": "quake_tracker",
+                            "points": 100,
+                            "config": {
+                                "items": [
+                                    {
+                                        "prompt": "Which fault or trench caused this earthquake?",
+                                        "answer": "Philippine Fault Zone",
+                                        "distractors": [
+                                            "North Bohol Fault",
+                                            "Manila Trench"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which fault or trench caused this earthquake?",
+                                        "answer": "North Bohol Fault",
+                                        "distractors": [
+                                            "Philippine Fault Zone",
+                                            "Philippine Trench"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which fault or trench caused this earthquake?",
+                                        "answer": "Philippine Fault Zone",
+                                        "distractors": [
+                                            "Philippine Trench",
+                                            "Bogo Bay Fault"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which fault or trench caused this earthquake?",
+                                        "answer": "Bogo Bay Fault",
+                                        "distractors": [
+                                            "Philippine Fault Zone",
+                                            "North Bohol Fault"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which fault or trench caused this earthquake?",
+                                        "answer": "Cotabato Trench",
+                                        "distractors": [
+                                            "Philippine Fault Zone",
+                                            "Central Mindanao Fault"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Many smaller earthquakes followed the big one, in the same area. What are they called?",
+                                        "answer": "Aftershocks",
+                                        "distractors": [
+                                            "Foreshocks",
+                                            "Mainshocks"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "In a group of earthquakes, which one is the mainshock?",
+                                        "answer": "The largest one",
+                                        "distractors": [
+                                            "The first one",
+                                            "The last one"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Someone says: \"All earthquakes in the Philippines come from the Philippine Fault Zone.\" Is that right?",
+                                        "answer": "No. Other faults and trenches caused earthquakes too",
+                                        "distractors": [
+                                            "Yes. Every case was on the Philippine Fault Zone",
+                                            "Yes. It is the only fault in the country"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "An earthquake happens near a known fault. Did that fault cause it for sure?",
+                                        "answer": "Not for sure. Scientists check the location, depth and how the ground moved",
+                                        "distractors": [
+                                            "Yes. It is always the nearest fault",
+                                            "Yes, if the earthquake is strong"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "sort_order": 2,
+                            "lives": 3,
+                            "difficulty": "easy"
+                        }
+                    ],
+                    "meetings": []
+                },
+                {
+                    "title": "Lesson 5",
+                    "sort_order": 5,
+                    "group": null,
+                    "materials": [],
+                    "quizzes": [
+                        {
+                            "title": "Drill 5 (20 pts)",
+                            "description": "Read each situation carefully. Choose the letter of the correct answer. (4 pts each)",
+                            "time_limit": null,
+                            "attempts_allowed": 1,
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "role": "quiz",
+                            "sort_order": 1,
+                            "questions": [
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "A magnitude 6.5 earthquake is experienced in two communities. Community A experiences strong shaking, while Community B experiences only moderate shaking. Which statement explains this difference?",
+                                    "options": [
+                                        "The earthquake releases different amounts of energy in each community.",
+                                        "The magnitude decreases as seismic waves travel.",
+                                        "Earthquake intensity varies depending on distance and local ground conditions.",
+                                        "Each community experiences a different earthquake magnitude."
+                                    ],
+                                    "pointsEach": 4,
+                                    "correctIndex": 2
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "After an earthquake, residents observe that a road crossing an active fault has been permanently displaced. Which earthquake-related hazard caused this damage?",
+                                    "options": [
+                                        "Ground rupture",
+                                        "Liquefaction",
+                                        "Landslide",
+                                        "Ground shaking"
+                                    ],
+                                    "pointsEach": 4,
+                                    "correctIndex": 0
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Two earthquakes have magnitudes of 5.0 and 6.0, respectively. Approximately how much more energy does the magnitude 6.0 earthquake release?",
+                                    "options": [
+                                        "2 times more",
+                                        "10 times more",
+                                        "100 times more",
+                                        "32 times more"
+                                    ],
+                                    "pointsEach": 4,
+                                    "correctIndex": 3
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "Following strong ground shaking, several buildings constructed on loose, water-saturated soil begin to sink and tilt. What best explains this occurrence?",
+                                    "options": [
+                                        "The soil becomes more compact and stable.",
+                                        "The soil temporarily loses its strength and ability to support structures.",
+                                        "Fault movement permanently raises the ground.",
+                                        "Seismic waves cause the soil to dry and contract."
+                                    ],
+                                    "pointsEach": 4,
+                                    "correctIndex": 1
+                                },
+                                {
+                                    "type": "multiple_choice",
+                                    "question": "A mountainside community experiences an earthquake after several days of heavy rainfall. Why is the area particularly susceptible to landslides?",
+                                    "options": [
+                                        "Rainwater increases the strength of the rocks.",
+                                        "Earthquake shaking reduces the effect of gravity.",
+                                        "Saturated slopes may become unstable when subjected to ground shaking.",
+                                        "Rainfall increases the magnitude of the earthquake."
+                                    ],
+                                    "pointsEach": 4,
+                                    "correctIndex": 2
+                                }
+                            ]
+                        }
+                    ],
+                    "assignments": [
+                        {
+                            "title": "Topic 5: Check your understanding",
+                            "description": "1. Two towns experience the same earthquake but report different intensities. What factors might explain the difference?\n\n2. How would you distinguish ground rupture, a landslide, and liquefaction based on what you observe after an earthquake?",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 0
+                        },
+                        {
+                            "title": "Mission 5 Reflection Board",
+                            "description": "1. Which part of the mission did you enjoy the most, and how did it help you understand the different effects of earthquakes on the ground?\n\n2. Based on your experience in the mission, how do different ground conditions influence earthquake-related hazards such as ground rupture, landslides, and liquefaction?",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 3
+                        }
+                    ],
+                    "games": [
+                        {
+                            "title": "Game 5: Ground Test",
+                            "description": null,
+                            "game_type": "ground_test",
+                            "points": 100,
+                            "config": {
+                                "items": [
+                                    {
+                                        "prompt": "Strong shaking hits a steep hillside. What can happen?",
+                                        "answer": "A landslide",
+                                        "distractors": [
+                                            "Liquefaction",
+                                            "Nothing at all"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "What made the landslide happen?",
+                                        "answer": "A steep slope and strong shaking",
+                                        "distractors": [
+                                            "Flat ground and weak shaking",
+                                            "A fault breaking the surface"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Strong shaking hits flat ground that is loose and soaked with water. What can happen?",
+                                        "answer": "Liquefaction: the ground acts like a liquid",
+                                        "distractors": [
+                                            "A landslide",
+                                            "Ground rupture"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Which three things are needed for liquefaction?",
+                                        "answer": "Loose soil, lots of water and strong shaking",
+                                        "distractors": [
+                                            "Solid rock, dry ground and weak shaking",
+                                            "A steep slope, dry ground and strong shaking"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Challenge: keep the shaking strong, but change the ground so liquefaction does not happen.",
+                                        "answer": "Solved",
+                                        "distractors": [
+                                            "Not solved"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The fault movement reaches all the way to the surface. What will you see?",
+                                        "answer": "The ground is cut and shifted",
+                                        "distractors": [
+                                            "The ground turns to liquid",
+                                            "Nothing changes"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Does every earthquake break the ground surface?",
+                                        "answer": "No. Only when the fault movement reaches the surface",
+                                        "distractors": [
+                                            "Yes, always",
+                                            "Only weak earthquakes do"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Challenge: set up the land so strong shaking causes no landslide, no liquefaction and no ground rupture.",
+                                        "answer": "Solved",
+                                        "distractors": [
+                                            "Not solved"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "sort_order": 2,
+                            "lives": 3,
+                            "difficulty": "hard"
+                        }
+                    ],
+                    "meetings": []
+                },
+                {
+                    "title": "Lesson 6",
+                    "sort_order": 6,
+                    "group": null,
+                    "materials": [],
+                    "quizzes": [],
+                    "assignments": [
+                        {
+                            "title": "Topic 6: Check your understanding",
+                            "description": "1. If an earthquake occurs while you are in your classroom, what should you do during and after shaking? Explain why.\n\n2. What three preparedness measures can you practice at home to help keep your family safe?",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 0
+                        },
+                        {
+                            "title": "Mission 6 Reflection Board",
+                            "description": "1. Which part of the mission did you enjoy the most, and how did it help you understand the appropriate actions before, during, and after an earthquake?\n\n2. Based on what you learned from the mission, how would you apply earthquake preparedness and safety measures to protect yourself and your family in a real-life situation?",
+                            "assignment_type": "submission",
+                            "points": 100,
+                            "due_date": null,
+                            "status": "draft",
+                            "sort_order": 2
+                        }
+                    ],
+                    "games": [
+                        {
+                            "title": "Game 6: Quake Ready",
+                            "description": null,
+                            "game_type": "quake_ready",
+                            "points": 100,
+                            "config": {
+                                "items": [
+                                    {
+                                        "prompt": "Get ready: find and fix the 4 dangers in the room.",
+                                        "answer": "Solved",
+                                        "distractors": [
+                                            "Not solved"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Get ready: find the 3 things that keep you safe.",
+                                        "answer": "Solved",
+                                        "distractors": [
+                                            "Not solved"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The room starts to shake hard. What do you do first?",
+                                        "answer": "Drop, cover and hold on",
+                                        "distractors": [
+                                            "Run outside",
+                                            "Stand next to the window"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "Do it: drop, take cover and hold on without a wrong move.",
+                                        "answer": "Solved",
+                                        "distractors": [
+                                            "Not solved"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "A classmate is hurt. What do you do?",
+                                        "answer": "Check on them and call for help",
+                                        "distractors": [
+                                            "Leave them and run",
+                                            "Take a photo first"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "A power line is down and sparking. What do you do?",
+                                        "answer": "Stay away and report it",
+                                        "distractors": [
+                                            "Move it out of the way",
+                                            "Step over it carefully"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The wall has big cracks. What do you do?",
+                                        "answer": "Go out carefully and stay out until it is checked",
+                                        "distractors": [
+                                            "Go back in to get your bag",
+                                            "Wait inside near the window"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "A post online says a bigger earthquake will hit at 3 PM. What do you do?",
+                                        "answer": "Do not share it. Follow PHIVOLCS and official advice",
+                                        "distractors": [
+                                            "Share it with everyone",
+                                            "Believe it because many people shared it"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "The ground shakes again, a little weaker. What is this, and what do you do?",
+                                        "answer": "An aftershock. Drop, cover and hold on again",
+                                        "distractors": [
+                                            "Nothing. Ignore it",
+                                            "A sign to go back inside"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "You are in the mountains, with steep slopes all around. Which danger should you watch for after strong shaking?",
+                                        "answer": "Landslides",
+                                        "distractors": [
+                                            "Liquefaction",
+                                            "Tsunami"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "You are on flat, loose ground that is soaked with water. Which danger should you watch for?",
+                                        "answer": "Liquefaction",
+                                        "distractors": [
+                                            "Landslides",
+                                            "Tsunami"
+                                        ]
+                                    },
+                                    {
+                                        "prompt": "You are near the sea. The shaking was strong and long. What should you do?",
+                                        "answer": "Move to higher ground. A tsunami may come",
+                                        "distractors": [
+                                            "Go to the beach to look",
+                                            "Stay where you are"
+                                        ]
+                                    }
+                                ]
+                            },
+                            "sort_order": 1,
+                            "lives": 3,
+                            "difficulty": "easy"
+                        }
+                    ],
+                    "meetings": []
+                }
+            ]
+        }
+    ],
+    "files": [
+        "course-thumbnails/6b810c20-b389-4d88-bf6e-8ec62f8b7924.png",
+        "course-content/pdf/5IYt6Mj9TUC1BdD1P60nDPjazXy6oJUBt83XS8jQ.pdf"
+    ]
+}

@@ -15,6 +15,7 @@ class CourseMeeting extends Model
         'scheduled_at',
         'timezone',
         'duration_minutes',
+        'sort_order',
     ];
 
     protected $casts = [
